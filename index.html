@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=4">
-  <script defer src="model.js?v=4"></script>
-  <script defer src="drawing.js?v=4"></script>
-  <script defer src="editor.js?v=4"></script>
+  <link rel="stylesheet" href="style.css?v=5">
+  <script defer src="model.js?v=5"></script>
+  <script defer src="drawing.js?v=5"></script>
+  <script defer src="editor.js?v=5"></script>
 </head>
 <body>
   <header class="app-header">
@@ -92,10 +92,13 @@
             <button class="icon-button" id="undo" type="button" aria-label="Отменить действие" title="Отменить (Ctrl/⌘ Z)" disabled><span data-icon="undo"></span></button>
             <button class="icon-button" id="redo" type="button" aria-label="Вернуть действие" title="Вернуть (Ctrl/⌘ Shift Z)" disabled><span data-icon="redo"></span></button>
           </div>
-          <div class="zoom" role="group" aria-label="Масштаб">
-            <button class="icon-button" id="zoom-out" type="button" aria-label="Уменьшить" title="Уменьшить"><span data-icon="minus"></span></button>
-            <button class="zoom-level" id="zoom-reset" type="button" title="Вернуть масштаб 100%" aria-label="Вернуть масштаб 100%">100%</button>
-            <button class="icon-button" id="zoom-in" type="button" aria-label="Увеличить" title="Увеличить"><span data-icon="plus"></span></button>
+          <div class="view-tools">
+            <button class="button secondary pin-labels" id="pin-labels" type="button" aria-label="Закрепить номера" aria-pressed="false" title="Закрепить номера петель и рядов при прокрутке"><span data-icon="pin"></span><span class="pin-label-text">Закрепить номера</span></button>
+            <div class="zoom" role="group" aria-label="Масштаб">
+              <button class="icon-button" id="zoom-out" type="button" aria-label="Уменьшить" title="Уменьшить"><span data-icon="minus"></span></button>
+              <button class="zoom-level" id="zoom-reset" type="button" title="Вернуть масштаб 100%" aria-label="Вернуть масштаб 100%">100%</button>
+              <button class="icon-button" id="zoom-in" type="button" aria-label="Увеличить" title="Увеличить"><span data-icon="plus"></span></button>
+            </div>
           </div>
         </header>
         <div class="selection-bar" id="selection-actions" hidden>
@@ -135,6 +138,15 @@
             </div>
           </form>
           <div class="preferences">
+            <label class="field select-field">Номера рядов
+              <select id="row-label-mode">
+                <option value="left">Слева</option>
+                <option value="right" selected>Справа</option>
+                <option value="both">С обеих сторон</option>
+                <option value="even-left">Чётные слева, нечётные справа</option>
+                <option value="odd-left">Нечётные слева, чётные справа</option>
+              </select>
+            </label>
             <label class="switch-label"><span>Только лицевые ряды</span><input id="odd-rows" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
             <div id="repeat-controls" hidden>
               <label class="switch-label"><span>Показывать раппорт</span><input id="repeat-visible" type="checkbox"><span class="switch" aria-hidden="true"></span></label>

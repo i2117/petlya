@@ -46,9 +46,11 @@
   let layout;
   let scale = 1;
   let view;
+  let rulers;
   let baseDirty = true;
   let frame = 0;
   let hover = null;
+  let pointer = null;
   let cursor = { row: 0, col: 0 };
   let keyboard = false;
   let selection = null;
@@ -309,6 +311,7 @@
     byId("apply-color").checked = applyColor;
     byId("undo").disabled = !undo.length;
     byId("redo").disabled = !redo.length;
+    byId("pin-labels").setAttribute("aria-pressed", String(chart.pinLabels));
     byId("zoom-reset").textContent = `${zoom}%`;
     byId("zoom-out").disabled = zoom <= 40;
     byId("zoom-in").disabled = zoom >= 200;
@@ -345,6 +348,7 @@
       byId("columns").value = chart.cols;
     }
     byId("odd-rows").checked = chart.oddRows;
+    byId("row-label-mode").value = chart.rowLabelMode;
     byId("repeat-visible").checked = chart.showRepeat;
     byId("repeat-controls").hidden = !chart.repeat;
     byId("repeat-unset").hidden = Boolean(chart.repeat);
@@ -383,6 +387,7 @@
       paper.style.width = `${layout.width}px`;
       paper.style.height = `${layout.height}px`;
       view = measureView();
+      rulers = D.rulerPositions(layout, chart.pinLabels ? view : undefined);
       scale = Math.min(devicePixelRatio || 1, 4096 / Math.max(view.width, view.height),
         Math.sqrt(12000000 / (view.width * view.height)));
       const width = Math.ceil(view.width * scale);
@@ -402,11 +407,13 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(base, 0, 0);
     ctx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
+    if (pointer && !gesture) hover = pointerCell(pointer);
+    const point = gesture?.type === "pan" ? null : hover ?? (keyboard && document.activeElement === canvas ? cursor : null);
+    D.highlightAxes(ctx, layout, point);
     if (selection && mode === "select") D.highlight(ctx, layout, selection, "selection");
     if (selectionStart && mode === "repeat") {
       D.highlight(ctx, layout, M.bounds(selectionStart, hover ?? cursor), "selection");
     }
-    const point = hover ?? (keyboard && document.activeElement === canvas ? cursor : null);
     if (point && mode !== "pan" && !gesture) {
       const definition = mode === "brush" && applySymbol ? activeSymbol() : null;
       const cols = mode === "paste" && block ? block.cells[0].length : M.widthOf(definition);
@@ -417,6 +424,7 @@
         left: point.col, right: Math.min(chart.cols - 1, point.col + cols - 1),
       }, valid ? (mode === "paste" ? "paste" : "hover") : "invalid");
     }
+    D.drawNumbering(ctx, chart, layout, view, rulers, point);
     byId("cell-address").textContent = point ? `Ряд ${D.rowNumber(chart, point.row)} · Петля ${chart.cols - point.col}` : `${chart.cols} × ${chart.rows}`;
   }
 
@@ -500,11 +508,23 @@
     invalidate();
   }
 
+  function rememberPointer(event) {
+    pointer = event.pointerType === "touch" ? null : { clientX: event.clientX, clientY: event.clientY };
+  }
+
   function pointerCell(event, clamp = false) {
     if (!layout) return null;
     const rect = paper.getBoundingClientRect();
-    const col = Math.floor((event.clientX - rect.left - layout.x) / layout.cell);
-    const row = Math.floor((event.clientY - rect.top - layout.y) / layout.cell);
+    let x = event.clientX - rect.left;
+    let y = event.clientY - rect.top;
+    if (chart.pinLabels) {
+      const { left, right, top, bottom } = rulers.content;
+      if (!clamp && (x < left || x >= right || y < top || y >= bottom)) return null;
+      x = Math.min(right - .01, Math.max(left, x));
+      y = Math.min(bottom - .01, Math.max(top, y));
+    }
+    const col = Math.floor((x - layout.x) / layout.cell);
+    const row = Math.floor((y - layout.y) / layout.cell);
     if (clamp) return { row: Math.min(chart.rows - 1, Math.max(0, row)), col: Math.min(chart.cols - 1, Math.max(0, col)) };
     return row >= 0 && row < chart.rows && col >= 0 && col < chart.cols ? { row, col } : null;
   }
@@ -600,6 +620,7 @@
     if (!point && !panning) return;
     event.preventDefault();
     keyboard = false;
+    rememberPointer(event);
     canvas.focus({ preventScroll: true });
 
     if (panning) {
@@ -626,6 +647,7 @@
 
   canvas.addEventListener("pointermove", (event) => {
     if (gesture && gesture.pointer !== event.pointerId) return;
+    rememberPointer(event);
     if (gesture?.type === "pan") {
       scroller.scrollLeft = gesture.left - event.clientX + gesture.x;
       scroller.scrollTop = gesture.top - event.clientY + gesture.y;
@@ -657,7 +679,9 @@
     }
     if (complete.type === "select" && !cancelled) selection = M.bounds(selectionStart, pointerCell(event, true));
     selectionStart = null;
-    hover = cancelled || event.pointerType === "touch" ? null : pointerCell(event);
+    if (cancelled) pointer = null;
+    else rememberPointer(event);
+    hover = pointer ? pointerCell(pointer) : null;
     updateTools();
     requestPaint();
   }
@@ -667,6 +691,7 @@
   canvas.addEventListener("lostpointercapture", (event) => finishGesture(event, true));
   canvas.addEventListener("pointerleave", () => {
     if (gesture) return;
+    pointer = null;
     hover = null;
     requestPaint();
   });
@@ -681,10 +706,14 @@
     const area = scroller.getBoundingClientRect();
     const x = rect.left + layout.x + cursor.col * layout.cell;
     const y = rect.top + layout.y + cursor.row * layout.cell;
-    if (x < area.left + 8) scroller.scrollLeft -= area.left + 8 - x;
-    if (x + layout.cell > area.right - 8) scroller.scrollLeft += x + layout.cell - area.right + 8;
-    if (y < area.top + 8) scroller.scrollTop -= area.top + 8 - y;
-    if (y + layout.cell > area.bottom - 8) scroller.scrollTop += y + layout.cell - area.bottom + 8;
+    const left = area.left + 8 + (chart.pinLabels ? layout.leftRail : 0);
+    const right = area.left + scroller.clientWidth - 8 - (chart.pinLabels ? layout.rightRail : 0);
+    const top = area.top + 8 + (chart.pinLabels ? layout.columnRail : 0);
+    const bottom = area.top + scroller.clientHeight - 8 - (chart.pinLabels ? layout.columnRail : 0);
+    if (x < left) scroller.scrollLeft -= left - x;
+    if (x + layout.cell > right) scroller.scrollLeft += x + layout.cell - right;
+    if (y < top) scroller.scrollTop -= top - y;
+    if (y + layout.cell > bottom) scroller.scrollTop += y + layout.cell - bottom;
   }
 
   function useKeyboardTool() {
@@ -716,6 +745,7 @@
     if (!direction && event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();
     keyboard = true;
+    pointer = null;
     hover = null;
     if (direction) {
       cursor = {
@@ -732,7 +762,7 @@
 
   const shortcuts = { KeyB: "brush", KeyE: "erase", KeyV: "select", KeyR: "repeat", KeyI: "sample" };
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.target.matches("input, textarea, [contenteditable]") || document.querySelector("dialog[open]") || event.altKey || gesture) return;
+    if (event.defaultPrevented || event.target.matches("input, select, textarea, [contenteditable]") || document.querySelector("dialog[open]") || event.altKey || gesture) return;
     const { code } = event;
     if (event.ctrlKey || event.metaKey) {
       const handlers = {
@@ -968,6 +998,17 @@
       commit(previous);
     });
   }
+
+  byId("row-label-mode").addEventListener("change", (event) => {
+    const previous = M.cloneChart(chart);
+    chart.rowLabelMode = event.target.value;
+    commit(previous);
+  });
+  byId("pin-labels").addEventListener("click", () => {
+    const previous = M.cloneChart(chart);
+    chart.pinLabels = !chart.pinLabels;
+    commit(previous);
+  });
 
   byId("clear-repeat").addEventListener("click", () => {
     setRepeat(null);

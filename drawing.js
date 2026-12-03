@@ -14,6 +14,7 @@ const ChartDrawing = (() => {
     "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.3 2.3 4.7-5"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 1 1 4.7 2.5c-1.3.9-1.8 1.3-1.8 2.5m0 2.8h.01"/>',
     symbols: '<path d="M6 5v14m6-11a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm8-3v14"/>',
+    pin: '<path d="m15 3 6 6-2 1-3 3v4h-1l-3-3-6 6-2 1 1-2 6-6-3-3V9h4l3-3Z"/>',
     palette: '<path d="M21 12a9 9 0 1 0-9 9h1a2 2 0 0 0 1.4-3.4 1.5 1.5 0 0 1 1-2.6H18a3 3 0 0 0 3-3Z"/><path d="M7.5 12h.01m2-4h.01m4.5-.5h.01m3 3h.01"/>',
     pipette: '<path d="m14.5 6.5 3 3m-5-1 4 4m-2-6 2.4-2.4a2.1 2.1 0 1 1 3 3L11 16l-4 1-2 2-1-1 2-2 1-4 5.5-5.5"/>',
     eraser: '<path d="M17.8 4.2 21 7.4a1.6 1.6 0 0 1 0 2.2l-8.1 8.1H7l-3.8-3.8a1.6 1.6 0 0 1 0-2.2l7.5-7.5a5 5 0 0 1 7.1 0ZM8 10l7 7m-2 .7H21"/>',
@@ -240,25 +241,61 @@ const ChartDrawing = (() => {
     return canvas;
   }
 
-  function metrics(chart, cell) {
-    const x = 22;
-    const y = 20;
-    const width = x + chart.cols * cell + (chart.rows >= 51 && chart.oddRows ? 43 : 34);
-    const height = y + chart.rows * cell + (chart.showRepeat && chart.repeat ? 63 : 39);
-    return { cell, x, y, width, height };
-  }
-
   function rowNumber(chart, row) {
     const fromBottom = chart.rows - row;
     return chart.oddRows ? 2 * fromBottom - 1 : fromBottom;
+  }
+
+  function rowLabelSides(chart, number) {
+    switch (chart.rowLabelMode) {
+      case "left": return { left: true, right: false };
+      case "both": return { left: true, right: true };
+      case "even-left": return { left: number % 2 === 0, right: number % 2 !== 0 };
+      case "odd-left": return { left: number % 2 !== 0, right: number % 2 === 0 };
+      default: return { left: false, right: true };
+    }
+  }
+
+  function alternatingRows(chart) {
+    return chart.rowLabelMode === "even-left" || chart.rowLabelMode === "odd-left";
+  }
+
+  function metrics(chart, cell) {
+    const gutter = 12;
+    const rowRail = rowNumber(chart, 0) >= 100 ? 34 : 28;
+    const columnRail = 25;
+    const first = rowLabelSides(chart, 1);
+    const second = chart.oddRows || chart.rows < 2 ? first : rowLabelSides(chart, 2);
+    const leftRail = first.left || second.left ? rowRail : 0;
+    const rightRail = first.right || second.right ? rowRail : 0;
+    const x = gutter + leftRail;
+    const y = gutter + columnRail;
+    const right = x + chart.cols * cell;
+    const bottom = y + chart.rows * cell;
+    const repeatSpace = chart.showRepeat && chart.repeat ? 33 : 0;
+    const width = right + rightRail + gutter;
+    const height = bottom + columnRail + gutter + repeatSpace;
+    return { cell, x, y, right, bottom, width, height, columnRail, leftRail, rightRail };
+  }
+
+  function rulerPositions(layout, view) {
+    const { x, y, right, bottom, leftRail, rightRail, columnRail } = layout;
+    const top = view ? Math.max(y - columnRail, view.y) : y - columnRail;
+    const bottomRuler = view ? Math.min(bottom, view.y + view.height - columnRail) : bottom;
+    const left = view && leftRail ? Math.max(x - leftRail, view.x) : x - leftRail;
+    const rightRuler = view && rightRail ? Math.min(right, view.x + view.width - rightRail) : right;
+    const content = {
+      left: Math.max(x, left + leftRail), right: Math.min(right, rightRuler),
+      top: Math.max(y, top + columnRail), bottom: Math.min(bottom, bottomRuler),
+    };
+    return { top, bottom: bottomRuler, left, right: rightRuler, content };
   }
 
   function drawRepeat(ctx, rect, layout) {
     const { x, y, cell } = layout;
     const left = x + rect.left * cell;
     const right = x + (rect.right + 1) * cell;
-    const gridBottom = layout.height - 63;
-    const baseline = gridBottom + 37;
+    const baseline = layout.bottom + layout.columnRail + 12;
     ctx.save();
     ctx.strokeStyle = "#754dc6";
     ctx.lineWidth = 1.35;
@@ -346,30 +383,134 @@ const ChartDrawing = (() => {
   }
 
   function drawChart(ctx, chart, layout, view) {
-    const { cell, x, y } = layout;
-    const width = chart.cols * cell;
-    const height = chart.rows * cell;
     const range = visibleCells(layout, chart.rows, chart.cols, view);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, layout.width, layout.height);
     drawCells(ctx, chart, layout, range);
-    ctx.fillStyle = "#655b74";
-    const fontSize = Math.min(14, Math.max(9, Math.floor(cell * .52)));
+    if (chart.showRepeat && chart.repeat) drawRepeat(ctx, chart.repeat, layout);
+  }
+
+  function highlightAxes(ctx, layout, point) {
+    if (!point) return;
+    const { x, y, cell, right, bottom } = layout;
+    ctx.fillStyle = "#7650c21a";
+    ctx.fillRect(x, y + point.row * cell, right - x, cell);
+    ctx.fillRect(x + point.col * cell, y, cell, bottom - y);
+  }
+
+  function drawRulerBackground(ctx, layout, rulers) {
+    const { leftRail, rightRail, columnRail } = layout;
+    const { left, right, top, bottom, content } = rulers;
+    const width = right + rightRail - left;
+    const height = content.bottom - content.top;
+    ctx.fillStyle = "#f9f7fc";
+    ctx.fillRect(left, top, width, columnRail);
+    ctx.fillRect(left, bottom, width, columnRail);
+    if (leftRail) ctx.fillRect(left, content.top, leftRail, height);
+    if (rightRail) ctx.fillRect(right, content.top, rightRail, height);
+    ctx.fillStyle = "#d6cbe3";
+    ctx.fillRect(left, top + columnRail - 1, width, 1);
+    ctx.fillRect(left, bottom, width, 1);
+    if (leftRail) ctx.fillRect(left + leftRail - 1, content.top, 1, height);
+    if (rightRail) ctx.fillRect(right, content.top, 1, height);
+  }
+
+  function drawColumnNumbers(ctx, chart, layout, rulers, range, fontSize, focused) {
+    const { cell, x, columnRail } = layout;
+    const { top, bottom, content } = rulers;
+    const width = content.right - content.left;
+    const step = Math.max(1, Math.ceil((ctx.measureText(String(chart.cols)).width + 2) / cell));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(content.left, top, width, columnRail);
+    ctx.rect(content.left, bottom, width, columnRail);
+    ctx.clip();
+
+    for (let col = range.left; col < range.right; col++) {
+      const number = chart.cols - col;
+      if (col === focused?.col || (number - 1) % step !== 0) continue;
+      const center = x + (col + .5) * cell;
+      const halfWidth = ctx.measureText(String(number)).width / 2;
+      if (center - halfWidth < content.left || center + halfWidth > content.right) continue;
+      ctx.fillText(number, center, top + columnRail / 2);
+      ctx.fillText(number, center, bottom + columnRail / 2);
+    }
+    if (focused) {
+      const number = chart.cols - focused.col;
+      const center = x + (focused.col + .5) * cell;
+      if (center + cell / 2 > content.left && center - cell / 2 < content.right) {
+        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+        const labelWidth = Math.min(width, Math.max(cell, ctx.measureText(String(number)).width + 6));
+        const left = Math.min(content.right - labelWidth, Math.max(content.left, center - labelWidth / 2));
+        ctx.fillStyle = "#e8ddf8";
+        ctx.fillRect(left, top, labelWidth, columnRail);
+        ctx.fillRect(left, bottom, labelWidth, columnRail);
+        ctx.fillStyle = "#5231a6";
+        ctx.fillText(number, left + labelWidth / 2, top + columnRail / 2);
+        ctx.fillText(number, left + labelWidth / 2, bottom + columnRail / 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawRowNumbers(ctx, chart, layout, rulers, range, fontSize, focused) {
+    const { cell, y, leftRail, rightRail } = layout;
+    const { left, right, content } = rulers;
+    const height = content.bottom - content.top;
+    const split = alternatingRows(chart) && !chart.oddRows;
+    const step = Math.max(1, Math.ceil((fontSize + 1) / (cell * (split ? 2 : 1))));
+    ctx.save();
+    ctx.beginPath();
+    if (leftRail) ctx.rect(left, content.top, leftRail, height);
+    if (rightRail) ctx.rect(right, content.top, rightRail, height);
+    ctx.clip();
+
+    for (let row = range.top; row < range.bottom; row++) {
+      const index = chart.rows - row - 1;
+      const sideIndex = split ? Math.floor(index / 2) : index;
+      if (row === focused?.row || sideIndex % step !== 0) continue;
+      const number = rowNumber(chart, row);
+      const sides = rowLabelSides(chart, number);
+      const center = y + (row + .5) * cell;
+      if (center - fontSize / 2 < content.top || center + fontSize / 2 > content.bottom) continue;
+      if (sides.left) ctx.fillText(number, left + leftRail / 2, center);
+      if (sides.right) ctx.fillText(number, right + rightRail / 2, center);
+    }
+    if (focused) {
+      const number = rowNumber(chart, focused.row);
+      const center = y + (focused.row + .5) * cell;
+      if (center + cell / 2 > content.top && center - cell / 2 < content.bottom) {
+        const sides = rowLabelSides(chart, number);
+        const labelHeight = Math.min(height, Math.max(cell, fontSize + 4));
+        const top = Math.min(content.bottom - labelHeight, Math.max(content.top, center - labelHeight / 2));
+        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+        ctx.fillStyle = "#e8ddf8";
+        if (sides.left) ctx.fillRect(left, top, leftRail, labelHeight);
+        if (sides.right) ctx.fillRect(right, top, rightRail, labelHeight);
+        ctx.fillStyle = "#5231a6";
+        if (sides.left) ctx.fillText(number, left + leftRail / 2, top + labelHeight / 2);
+        if (sides.right) ctx.fillText(number, right + rightRail / 2, top + labelHeight / 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawNumbering(ctx, chart, layout, view, rulers = rulerPositions(layout), focused) {
+    const content = view ? {
+      left: Math.max(rulers.content.left, view.x), right: Math.min(rulers.content.right, view.x + view.width),
+      top: Math.max(rulers.content.top, view.y), bottom: Math.min(rulers.content.bottom, view.y + view.height),
+    } : rulers.content;
+    if (content.left >= content.right || content.top >= content.bottom) return;
+    const visibleRulers = { ...rulers, content };
+    const range = visibleCells(layout, chart.rows, chart.cols, view);
+    drawRulerBackground(ctx, layout, visibleRulers);
+    const fontSize = Math.min(14, Math.max(9, Math.floor(layout.cell * .52)));
     ctx.font = `500 ${fontSize}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const columnStep = Math.max(1, Math.ceil((ctx.measureText(String(chart.cols)).width + 2) / cell));
-    for (let col = range.left; col < range.right; col++) {
-      const number = chart.cols - col;
-      if ((number - 1) % columnStep !== 0) continue;
-      ctx.fillText(number, x + (col + .5) * cell, y + height + 15);
-    }
-    const rowStep = Math.max(1, Math.ceil((fontSize + 1) / cell));
-    for (let row = range.top; row < range.bottom; row++) {
-      if ((chart.rows - row - 1) % rowStep !== 0) continue;
-      ctx.fillText(rowNumber(chart, row), x + width + 14, y + (row + .5) * cell);
-    }
-    if (chart.showRepeat && chart.repeat) drawRepeat(ctx, chart.repeat, layout);
+    ctx.fillStyle = "#655b74";
+    drawColumnNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
+    drawRowNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
   }
 
   function highlight(ctx, layout, rect, variant = "hover") {
@@ -425,6 +566,7 @@ const ChartDrawing = (() => {
     ctx.save();
     ctx.translate(28, 58);
     drawChart(ctx, chart, layout);
+    drawNumbering(ctx, chart, layout);
     ctx.restore();
     if (!items.length) return canvas;
 
@@ -448,5 +590,5 @@ const ChartDrawing = (() => {
     return canvas;
   }
 
-  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, drawChart, highlight, exportCanvas };
+  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, rulerPositions, drawChart, drawNumbering, highlightAxes, highlight, exportCanvas };
 })();

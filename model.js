@@ -2,6 +2,7 @@
 
 const ChartModel = (() => {
   const maxSize = 500;
+  const rowLabelModes = ["left", "right", "both", "even-left", "odd-left"];
   const basicSymbols = [
     { id: "knit", label: "Лицевая петля" },
     { id: "purl", label: "Изнаночная петля" },
@@ -108,7 +109,7 @@ const ChartModel = (() => {
     return {
       app: "petlya", version: 1,
       title: title.trim().slice(0, 80) || "Новая схема",
-      rows, cols, oddRows: false, showRepeat: false, showLegend: true, repeat: null, definitions: {},
+      rows, cols, oddRows: false, rowLabelMode: "right", pinLabels: false, showRepeat: false, showLegend: true, repeat: null, definitions: {},
       cells: Array.from({ length: rows }, () => Array(cols).fill(blank)),
     };
   }
@@ -218,6 +219,8 @@ const ChartModel = (() => {
     }
     const chart = newChart(data.title, data.rows, data.cols);
     chart.oddRows = data.oddRows === true;
+    if (rowLabelModes.includes(data.rowLabelMode)) chart.rowLabelMode = data.rowLabelMode;
+    chart.pinLabels = data.pinLabels === true;
     chart.showLegend = data.showLegend !== false;
     if (data.repeat && ["top", "bottom", "left", "right"].every((key) => Number.isInteger(data.repeat[key]))) {
       chart.repeat = intersect(data.repeat, chart.rows, chart.cols);
