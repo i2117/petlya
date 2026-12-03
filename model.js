@@ -1,7 +1,7 @@
 "use strict";
 
 const ChartModel = (() => {
-  const maxSize = 100;
+  const maxSize = 500;
   const basicSymbols = [
     { id: "knit", label: "Лицевая петля" },
     { id: "purl", label: "Изнаночная петля" },
@@ -68,6 +68,7 @@ const ChartModel = (() => {
 
   function usedDefinitions(cells, definitions) {
     const result = {};
+    if (!Object.keys(definitions).length) return result;
     for (const row of cells) {
       for (const { symbol } of row) {
         if (Object.hasOwn(definitions, symbol)) result[symbol] = definitions[symbol];
@@ -190,11 +191,11 @@ const ChartModel = (() => {
     }
     const chart = newChart(data.title, data.rows, data.cols);
     chart.oddRows = data.oddRows === true;
-    chart.showRepeat = data.showRepeat === true;
     chart.showLegend = data.showLegend !== false;
     if (data.repeat && ["top", "bottom", "left", "right"].every((key) => Number.isInteger(data.repeat[key]))) {
       chart.repeat = intersect(data.repeat, chart.rows, chart.cols);
     }
+    chart.showRepeat = data.showRepeat === true && Boolean(chart.repeat);
     chart.definitions = readDefinitions(data.definitions);
     chart.cells = loadCells(data.cells, chart.rows, chart.cols, chart.definitions);
     return chart;
@@ -313,6 +314,7 @@ const ChartModel = (() => {
     if (chart.repeat) {
       const { repeat } = chart;
       resized.repeat = intersect({ top: repeat.top + top, bottom: repeat.bottom + top, left: repeat.left + left, right: repeat.right + left }, rows, cols);
+      if (!resized.repeat) resized.showRepeat = false;
     }
     return resized;
   }
@@ -383,7 +385,10 @@ const ChartModel = (() => {
   }
 
   function legend(chart) {
-    const used = new Set(chart.cells.flatMap((row) => row.map((cell) => cell.symbol)));
+    const used = new Set();
+    for (const row of chart.cells) {
+      for (const { symbol } of row) if (symbol) used.add(symbol);
+    }
     return [...symbolList, ...legacyCables, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 

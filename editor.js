@@ -1,6 +1,6 @@
 "use strict";
 
-(() => {
+(async () => {
   const M = ChartModel;
   const D = ChartDrawing;
   const byId = (id) => document.getElementById(id);
@@ -21,14 +21,16 @@
   };
   const canvas = byId("chart");
   const scroller = byId("board-scroll");
+  const paper = canvas.parentElement;
   const ctx = canvas.getContext("2d");
   const base = document.createElement("canvas");
   const baseCtx = base.getContext("2d");
   const projectName = byId("project-name");
   const undo = [];
   const redo = [];
-  const library = readLibrary();
-  let chart = readSaved();
+  const storage = await openStorage();
+  const library = await readLibrary();
+  let chart = await readSaved();
   let chartSaved = true;
   let librarySaved = true;
   let mode = "brush";
@@ -43,6 +45,7 @@
   let zoom = 100;
   let layout;
   let scale = 1;
+  let view;
   let baseDirty = true;
   let frame = 0;
   let hover = null;
@@ -56,20 +59,52 @@
   let gesture = null;
   let toastTimer;
 
-  function readSaved() {
+  async function openStorage() {
+    const legacy = {
+      read: (key) => JSON.parse(localStorage.getItem(key)),
+      write: (key, value) => localStorage.setItem(key, JSON.stringify(value)),
+    };
     try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) return M.loadChart(JSON.parse(saved));
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("petlya", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("documents");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+
+      function transact(mode, operation) {
+        return new Promise((resolve, reject) => {
+          const transaction = db.transaction("documents", mode);
+          const request = operation(transaction.objectStore("documents"));
+          transaction.oncomplete = () => resolve(request.result);
+          transaction.onabort = () => reject(transaction.error ?? request.error);
+        });
+      }
+
+      return {
+        // The first read on an upgraded browser preserves the existing localStorage data.
+        read: async (key) => (await transact("readonly", (store) => store.get(key))) ?? legacy.read(key),
+        write: (key, value) => transact("readwrite", (store) => store.put(value, key)),
+      };
+    } catch {
+      return legacy;
+    }
+  }
+
+  async function readSaved() {
+    try {
+      const saved = await storage.read(storageKey);
+      if (saved) return M.loadChart(saved);
     } catch {
       return M.sampleChart();
     }
     return M.sampleChart();
   }
 
-  function readLibrary() {
+  async function readLibrary() {
     const defaults = { colors: defaultColors, symbols: [], blocks: [], hiddenSymbols: [], showColors: true };
     try {
-      const data = JSON.parse(localStorage.getItem(libraryKey));
+      const data = await storage.read(libraryKey);
       if (!data) return defaults;
       const colors = Array.isArray(data.colors)
         ? [[null, "Без заливки"], ...data.colors.filter(([value]) => M.validColor(value))]
@@ -91,9 +126,9 @@
     byId("save-message").textContent = saved ? "Сохранено на устройстве" : "Хранилище браузера недоступно";
   }
 
-  function save() {
+  async function save() {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(M.serializeChart(chart)));
+      await storage.write(storageKey, M.serializeChart(chart));
       chartSaved = true;
     } catch {
       chartSaved = false;
@@ -101,9 +136,9 @@
     updateSaveStatus();
   }
 
-  function saveLibrary() {
+  async function saveLibrary() {
     try {
-      localStorage.setItem(libraryKey, JSON.stringify({ ...library, blocks: library.blocks.map(M.serializeBlock) }));
+      await storage.write(libraryKey, { ...library, blocks: library.blocks.map(M.serializeBlock) });
       librarySaved = true;
     } catch {
       librarySaved = false;
@@ -310,6 +345,8 @@
     }
     byId("odd-rows").checked = chart.oddRows;
     byId("repeat-visible").checked = chart.showRepeat;
+    byId("repeat-controls").hidden = !chart.repeat;
+    byId("repeat-unset").hidden = Boolean(chart.repeat);
     cursor = { row: Math.min(cursor.row, chart.rows - 1), col: Math.min(cursor.col, chart.cols - 1) };
     renderLegend();
     updateTools();
@@ -325,28 +362,45 @@
     if (!frame) frame = requestAnimationFrame(draw);
   }
 
+  function measureView() {
+    const area = scroller.getBoundingClientRect();
+    const rect = paper.getBoundingClientRect();
+    const x = Math.max(0, Math.floor(area.left - rect.left));
+    const y = Math.max(0, Math.floor(area.top - rect.top));
+    return {
+      x, y,
+      width: Math.max(1, Math.min(layout.width, Math.ceil(area.left + scroller.clientWidth - rect.left)) - x),
+      height: Math.max(1, Math.min(layout.height, Math.ceil(area.top + scroller.clientHeight - rect.top)) - y),
+    };
+  }
+
   function draw() {
     frame = 0;
     if (baseDirty) {
       const baseSize = Math.max(13, Math.min(30, Math.floor((scroller.clientWidth - 88) / Math.max(18, Math.min(chart.cols, 28)))));
       layout = D.metrics(chart, Math.max(6, Math.round(baseSize * zoom / 100)));
-      scale = Math.min(devicePixelRatio || 1, 4096 / Math.max(layout.width, layout.height),
-        Math.sqrt(12000000 / (layout.width * layout.height)));
-      const width = Math.ceil(layout.width * scale);
-      const height = Math.ceil(layout.height * scale);
+      paper.style.width = `${layout.width}px`;
+      paper.style.height = `${layout.height}px`;
+      view = measureView();
+      scale = Math.min(devicePixelRatio || 1, 4096 / Math.max(view.width, view.height),
+        Math.sqrt(12000000 / (view.width * view.height)));
+      const width = Math.ceil(view.width * scale);
+      const height = Math.ceil(view.height * scale);
       if (canvas.width !== width || canvas.height !== height) {
         base.width = canvas.width = width;
         base.height = canvas.height = height;
       }
-      canvas.style.width = `${layout.width}px`;
-      canvas.style.height = `${layout.height}px`;
-      baseCtx.setTransform(scale, 0, 0, scale, 0, 0);
-      D.drawChart(baseCtx, chart, layout);
+      canvas.style.left = `${view.x}px`;
+      canvas.style.top = `${view.y}px`;
+      canvas.style.width = `${view.width}px`;
+      canvas.style.height = `${view.height}px`;
+      baseCtx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
+      D.drawChart(baseCtx, chart, layout, view);
       baseDirty = false;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(base, 0, 0);
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
     if (selection && mode === "select") D.highlight(ctx, layout, selection, "selection");
     if (selectionStart && mode === "repeat") {
       D.highlight(ctx, layout, M.bounds(selectionStart, hover ?? cursor), "selection");
@@ -367,7 +421,14 @@
 
   function commit(previous, resetInputs = false) {
     undo.push(previous);
-    if (undo.length > 60) undo.shift();
+    let retainedCells = 0;
+    for (let i = undo.length - 1; i >= 0; i--) {
+      retainedCells += undo[i].rows * undo[i].cols;
+      if (retainedCells > 4000000 || undo.length - i > 60) {
+        undo.splice(0, i + 1);
+        break;
+      }
+    }
     redo.length = 0;
     save();
     syncDocument(resetInputs);
@@ -440,7 +501,7 @@
 
   function pointerCell(event, clamp = false) {
     if (!layout) return null;
-    const rect = canvas.getBoundingClientRect();
+    const rect = paper.getBoundingClientRect();
     const col = Math.floor((event.clientX - rect.left - layout.x) / layout.cell);
     const row = Math.floor((event.clientY - rect.top - layout.y) / layout.cell);
     if (clamp) return { row: Math.min(chart.rows - 1, Math.max(0, row)), col: Math.min(chart.cols - 1, Math.max(0, col)) };
@@ -448,10 +509,10 @@
   }
 
   function setRepeat(rect) {
-    if (chart.showRepeat && JSON.stringify(chart.repeat) === JSON.stringify(rect)) return;
+    if (chart.showRepeat === Boolean(rect) && JSON.stringify(chart.repeat) === JSON.stringify(rect)) return;
     const previous = M.cloneChart(chart);
     chart.repeat = rect;
-    chart.showRepeat = true;
+    chart.showRepeat = Boolean(rect);
     commit(previous);
   }
 
@@ -610,14 +671,15 @@
   });
   canvas.addEventListener("focus", requestPaint);
   canvas.addEventListener("blur", requestPaint);
+  scroller.addEventListener("scroll", invalidate, { passive: true });
   new ResizeObserver(invalidate).observe(scroller);
 
   function scrollToCursor() {
     if (!layout) return;
-    const paper = canvas.getBoundingClientRect();
+    const rect = paper.getBoundingClientRect();
     const area = scroller.getBoundingClientRect();
-    const x = paper.left + layout.x + cursor.col * layout.cell;
-    const y = paper.top + layout.y + cursor.row * layout.cell;
+    const x = rect.left + layout.x + cursor.col * layout.cell;
+    const y = rect.top + layout.y + cursor.row * layout.cell;
     if (x < area.left + 8) scroller.scrollLeft -= area.left + 8 - x;
     if (x + layout.cell > area.right - 8) scroller.scrollLeft += x + layout.cell - area.right + 8;
     if (y < area.top + 8) scroller.scrollTop -= area.top + 8 - y;
@@ -892,7 +954,7 @@
     const deltas = Object.fromEntries(Array.from(new FormData(event.target), ([side, value]) => [side, Number(value)]));
     const resized = M.resize(chart, deltas);
     if (!resized) {
-      byId("edge-error").textContent = "После изменения должно остаться от 1 до 100 рядов и петель.";
+      byId("edge-error").textContent = `После изменения должно остаться от 1 до ${M.maxSize} рядов и петель.`;
       return;
     }
     if (Object.values(deltas).some(Boolean)) replaceChart(resized);
@@ -903,9 +965,13 @@
       const previous = M.cloneChart(chart);
       chart[prop] = event.target.checked;
       commit(previous);
-      if (prop === "showRepeat" && chart.showRepeat && !chart.repeat) setMode("repeat");
     });
   }
+
+  byId("clear-repeat").addEventListener("click", () => {
+    setRepeat(null);
+    if (mode === "repeat") setMode("brush");
+  });
 
   byId("new-project").addEventListener("click", () => byId("new-dialog").showModal());
   byId("new-form").addEventListener("submit", (event) => {
@@ -922,7 +988,7 @@
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > 12000000) { notify("Файл проекта слишком большой."); return; }
+    if (file.size > 64000000) { notify("Файл проекта слишком большой."); return; }
     let data;
     try {
       data = JSON.parse(await file.text());

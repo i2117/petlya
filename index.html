@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=2">
-  <script defer src="model.js?v=2"></script>
-  <script defer src="drawing.js?v=2"></script>
-  <script defer src="editor.js?v=2"></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script defer src="model.js?v=3"></script>
+  <script defer src="drawing.js?v=3"></script>
+  <script defer src="editor.js?v=3"></script>
 </head>
 <body>
   <header class="app-header">
@@ -126,8 +126,8 @@
           <div class="section-heading"><span class="section-icon" data-icon="grid"></span><h2>Схема</h2></div>
           <form id="dimensions">
             <div class="dimension-fields">
-              <label>Петли<input id="columns" name="cols" type="number" min="1" max="100" required></label>
-              <label>Ряды<input id="rows" name="rows" type="number" min="1" max="100" required></label>
+              <label>Петли<input id="columns" name="cols" type="number" min="1" max="500" required></label>
+              <label>Ряды<input id="rows" name="rows" type="number" min="1" max="500" required></label>
             </div>
             <div class="dimension-actions">
               <button class="button secondary full" type="submit">Изменить размер</button>
@@ -136,7 +136,11 @@
           </form>
           <div class="preferences">
             <label class="switch-label"><span>Только лицевые ряды</span><input id="odd-rows" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
-            <label class="switch-label"><span>Показывать раппорт</span><input id="repeat-visible" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+            <div id="repeat-controls" hidden>
+              <label class="switch-label"><span>Показывать раппорт</span><input id="repeat-visible" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+              <button class="button quiet" id="clear-repeat" type="button"><span data-icon="trash"></span>Убрать раппорт</button>
+            </div>
+            <p class="dialog-note" id="repeat-unset">Раппорт не задан</p>
           </div>
         </section>
         <section class="panel-section legend-section">
@@ -180,8 +184,8 @@
       <div class="dialog-heading"><h2 id="new-title">Новая схема</h2><button class="icon-button" value="cancel" formnovalidate aria-label="Закрыть"><span data-icon="close"></span></button></div>
       <label class="field">Название<input name="title" type="text" value="Новая схема" maxlength="80" required></label>
       <div class="dimension-fields">
-        <label>Петли<input name="cols" type="number" min="1" max="100" value="18" required></label>
-        <label>Ряды<input name="rows" type="number" min="1" max="100" value="14" required></label>
+        <label>Петли<input name="cols" type="number" min="1" max="500" value="18" required></label>
+        <label>Ряды<input name="rows" type="number" min="1" max="500" value="14" required></label>
       </div>
       <p class="dialog-note">Текущую схему можно сохранить в JSON через меню «Экспорт».</p>
       <div class="dialog-actions"><button class="button secondary" value="cancel" formnovalidate>Отмена</button><button class="button primary" value="create">Создать</button></div>
@@ -192,10 +196,10 @@
     <form method="dialog" id="edge-form">
       <div class="dialog-heading"><h2 id="edge-title">Изменить край схемы</h2><button class="icon-button" value="cancel" formnovalidate aria-label="Закрыть"><span data-icon="close"></span></button></div>
       <div class="dimension-fields">
-        <label>Сверху<input name="top" type="number" min="-99" max="99" value="0" required></label>
-        <label>Снизу<input name="bottom" type="number" min="-99" max="99" value="0" required></label>
-        <label>Слева<input name="left" type="number" min="-99" max="99" value="0" required></label>
-        <label>Справа<input name="right" type="number" min="-99" max="99" value="0" required></label>
+        <label>Сверху<input name="top" type="number" min="-499" max="499" value="0" required></label>
+        <label>Снизу<input name="bottom" type="number" min="-499" max="499" value="0" required></label>
+        <label>Слева<input name="left" type="number" min="-499" max="499" value="0" required></label>
+        <label>Справа<input name="right" type="number" min="-499" max="499" value="0" required></label>
       </div>
       <p class="dialog-note">Число со знаком минус убирает клетки с выбранного края. Положительное число добавляет клетки.</p>
       <p class="form-error" id="edge-error" role="alert"></p>
@@ -215,7 +219,7 @@
     <ol class="help-list">
       <li>Выберите обозначение или цвет и проведите по клеткам. Символ и цвет можно наносить вместе.</li>
       <li>Инструментом «Выделение» отметьте участок. Выберите символ и нажмите «Заполнить символом» или сохраните фрагмент в «Мои» для повторной вставки.</li>
-      <li>Инструментом «Раппорт» проведите от одного угла повтора до другого.</li>
+      <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>
     <p class="dialog-note">С клавиатуры: стрелки перемещают курсор по схеме, пробел наносит символ, цвет или применяет выбранный инструмент.</p>

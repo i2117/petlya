@@ -220,30 +220,43 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function drawCells(ctx, chart, { x, y, cell }) {
+  function visibleCells(layout, rows, cols, view) {
+    if (!view) return { top: 0, left: 0, bottom: rows, right: cols };
+    const { x, y, cell } = layout;
+    return {
+      top: Math.min(rows, Math.max(0, Math.floor((view.y - y) / cell))),
+      left: Math.min(cols, Math.max(0, Math.floor((view.x - x) / cell))),
+      bottom: Math.max(0, Math.min(rows, Math.ceil((view.y + view.height - y) / cell))),
+      right: Math.max(0, Math.min(cols, Math.ceil((view.x + view.width - x) / cell))),
+    };
+  }
+
+  function drawCells(ctx, chart, { x, y, cell }, range = visibleCells({ x, y, cell }, chart.cells.length, chart.cells[0].length)) {
     const rows = chart.cells.length;
     const cols = chart.cells[0].length;
     const width = cols * cell;
     const height = rows * cell;
+    const { top, left, bottom, right } = range;
     ctx.fillStyle = "#fdfcfe";
     ctx.fillRect(x, y, width, height);
-    for (const [rowIndex, row] of chart.cells.entries()) {
-      for (const [col, value] of row.entries()) {
+    for (let row = top; row < bottom; row++) {
+      for (let col = left; col < right; col++) {
+        const value = chart.cells[row][col];
         if (!value.color && value.symbol !== "no-stitch") continue;
         ctx.fillStyle = value.color ?? "#edeaf0";
-        ctx.fillRect(x + col * cell, y + rowIndex * cell, cell, cell);
+        ctx.fillRect(x + col * cell, y + row * cell, cell, cell);
       }
     }
 
     ctx.lineWidth = Math.min(1, cell * .14);
     ctx.strokeStyle = "#dcd4e6";
     ctx.beginPath();
-    for (let col = 1; col < cols; col++) {
+    for (let col = Math.max(1, left); col <= Math.min(cols - 1, right); col++) {
       const position = x + col * cell + .5;
       ctx.moveTo(position, y);
       ctx.lineTo(position, y + height);
     }
-    for (let row = 1; row < rows; row++) {
+    for (let row = Math.max(1, top); row <= Math.min(rows - 1, bottom); row++) {
       const position = y + row * cell + .5;
       ctx.moveTo(x, position);
       ctx.lineTo(x + width, position);
@@ -252,35 +265,49 @@ const ChartDrawing = (() => {
     ctx.strokeStyle = "#b6a9c8";
     ctx.strokeRect(x + .5, y + .5, width, height);
 
-    for (const [rowIndex, row] of chart.cells.entries()) {
-      for (const [col, value] of row.entries()) {
-        if (!value.symbol || value.offset || value.rowOffset) continue;
+    for (let row = top; row < bottom; row++) {
+      for (let col = left; col < right; col++) {
+        const part = chart.cells[row][col];
+        if (!part.symbol) continue;
+        const originY = row - (part.rowOffset ?? 0);
+        const originX = col - part.offset;
+        // Draw an intersecting symbol once, even if its origin is outside the viewport.
+        if (row !== Math.max(originY, top) || col !== Math.max(originX, left)) continue;
+        const originRow = chart.cells[originY];
+        const value = originRow[originX];
         const definition = ChartModel.definitionFor(value.symbol, chart.definitions);
         const span = ChartModel.widthOf(definition);
         const ink = contrast(value.color);
-        const outlined = span > 1 && row.slice(col, col + span).some((part) => contrast(part.color) !== ink);
-        drawSymbol(ctx, definition, x + col * cell, y + rowIndex * cell, cell * span, cell * ChartModel.heightOf(definition), ink, outlined, value);
+        const outlined = span > 1 && !definition?.image
+          && originRow.slice(originX, originX + span).some((item) => contrast(item.color) !== ink);
+        drawSymbol(ctx, definition, x + originX * cell, y + originY * cell, cell * span,
+          cell * ChartModel.heightOf(definition), ink, outlined, value);
       }
     }
   }
 
-  function drawChart(ctx, chart, layout) {
+  function drawChart(ctx, chart, layout, view) {
     const { cell, x, y } = layout;
     const width = chart.cols * cell;
     const height = chart.rows * cell;
+    const range = visibleCells(layout, chart.rows, chart.cols, view);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, layout.width, layout.height);
-    drawCells(ctx, chart, layout);
+    drawCells(ctx, chart, layout, range);
     ctx.fillStyle = "#655b74";
-    ctx.font = `500 ${Math.min(14, Math.max(9, Math.floor(cell * .52)))}px system-ui, sans-serif`;
+    const fontSize = Math.min(14, Math.max(9, Math.floor(cell * .52)));
+    ctx.font = `500 ${fontSize}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    for (let col = 0; col < chart.cols; col++) {
+    const columnStep = Math.max(1, Math.ceil((ctx.measureText(String(chart.cols)).width + 2) / cell));
+    for (let col = range.left; col < range.right; col++) {
       const number = chart.cols - col;
-      if (cell < 18 && number >= 10 && number % 2 !== 0) continue;
+      if ((number - 1) % columnStep !== 0) continue;
       ctx.fillText(number, x + (col + .5) * cell, y + height + 15);
     }
-    for (let row = 0; row < chart.rows; row++) {
+    const rowStep = Math.max(1, Math.ceil((fontSize + 1) / cell));
+    for (let row = range.top; row < range.bottom; row++) {
+      if ((chart.rows - row - 1) % rowStep !== 0) continue;
       ctx.fillText(rowNumber(chart, row), x + width + 14, y + (row + .5) * cell);
     }
     if (chart.showRepeat && chart.repeat) drawRepeat(ctx, chart.repeat, layout);
@@ -304,8 +331,21 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
+  function exportLayout(chart, legendItems) {
+    for (let cell = 34; cell > 0; cell--) {
+      const layout = metrics(chart, cell);
+      const width = Math.max(layout.width + 56, 390);
+      const columns = Math.max(1, Math.floor((width - 56) / 304));
+      const legendRows = Math.ceil(legendItems / columns);
+      const height = layout.height + 90 + (legendRows ? 43 + legendRows * 28 : 0);
+      if (width <= 4096 && height <= 4096 && width * height <= 16000000) {
+        return { layout, width, height, columns };
+      }
+    }
+    throw new Error("Для экспорта такой схемы в PNG скройте легенду.");
+  }
+
   async function exportCanvas(chart) {
-    const layout = metrics(chart, 34);
     const used = ChartModel.legend(chart);
     if (!await waitForImages(used)) throw new Error("Не удалось загрузить одно из обозначений.");
     const symbols = chart.showLegend ? used : [];
@@ -313,10 +353,9 @@ const ChartDrawing = (() => {
     const items = symbols.map((definition) => ({ definition, label: definition.label }));
     if (hasRepeat) items.push({ label: "Раппорт" });
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(layout.width + 56, 390);
-    const columns = Math.max(1, Math.floor((canvas.width - 56) / 304));
-    const legendRows = Math.ceil(items.length / columns);
-    canvas.height = layout.height + 90 + (legendRows ? 43 + legendRows * 28 : 0);
+    const { layout, width, height, columns } = exportLayout(chart, items.length);
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -328,7 +367,7 @@ const ChartDrawing = (() => {
     ctx.translate(28, 58);
     drawChart(ctx, chart, layout);
     ctx.restore();
-    if (!legendRows) return canvas;
+    if (!items.length) return canvas;
 
     const top = layout.height + 72;
     ctx.fillStyle = "#282239";
