@@ -68,16 +68,74 @@ const ChartDrawing = (() => {
     onImageReady = listener;
   }
 
+  const symbolMasks = new WeakMap();
+
+  function monochromeMask(image) {
+    const mask = document.createElement("canvas");
+    mask.width = image.naturalWidth;
+    mask.height = image.naturalHeight;
+    const ctx = mask.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, mask.width, mask.height);
+    const rgba = pixels.data;
+    for (let i = 0; i < rgba.length; i += 4) {
+      const lightness = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+      rgba[i + 3] *= Math.max(0, 1 - lightness / 250);
+      rgba[i] = rgba[i + 1] = rgba[i + 2] = 0;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return mask;
+  }
+
+  function stencilFor(image, ink) {
+    let mask = symbolMasks.get(image);
+    if (!mask) {
+      try {
+        mask = { alpha: monochromeMask(image), colors: new Map() };
+      } catch {
+        // Some browsers restrict pixel reads from a page opened directly as a file.
+        mask = { alpha: image, colors: null };
+      }
+      symbolMasks.set(image, mask);
+    }
+    if (!mask.colors) return mask.alpha;
+    if (!mask.colors.has(ink)) {
+      const stencil = document.createElement("canvas");
+      stencil.width = mask.alpha.width;
+      stencil.height = mask.alpha.height;
+      const ctx = stencil.getContext("2d");
+      ctx.drawImage(mask.alpha, 0, 0);
+      ctx.globalCompositeOperation = "source-in";
+      ctx.fillStyle = ink;
+      ctx.fillRect(0, 0, stencil.width, stencil.height);
+      mask.colors.set(ink, stencil);
+    }
+    return mask.colors.get(ink);
+  }
+
+  function drawPictureSymbol(ctx, definition, width, height, ink) {
+    const { image } = imageEntry(definition.image);
+    if (!image.complete || !image.naturalWidth) return;
+    if (!definition.crop) {
+      ctx.imageSmoothingEnabled = !definition.image.startsWith("stitches/");
+      ctx.drawImage(image, 0, 0, width, height);
+      return;
+    }
+    ctx.imageSmoothingEnabled = true;
+    const [sx, sy, sw, sh] = definition.crop;
+    const scale = .78 * Math.min(width / sw, height / sh);
+    const w = sw * scale;
+    const h = sh * scale;
+    ctx.drawImage(stencilFor(image, ink), sx, sy, sw, sh, (width - w) / 2, (height - h) / 2, w, h);
+  }
+
   function drawSymbol(ctx, definition, x, y, width, height, ink = "#392b4f", strokeOutline = false, cell) {
     if (!definition) return;
     if (definition.image) {
-      const { image } = imageEntry(definition.image);
-      if (!image.complete || !image.naturalWidth) return;
       ctx.save();
       ctx.translate(x + (cell?.flipX ? width : 0), y + (cell?.flipY ? height : 0));
       ctx.scale(cell?.flipX ? -1 : 1, cell?.flipY ? -1 : 1);
-      ctx.imageSmoothingEnabled = !definition.image.startsWith("stitches/");
-      ctx.drawImage(image, 0, 0, width, height);
+      drawPictureSymbol(ctx, definition, width, height, ink);
       ctx.restore();
       return;
     }
@@ -105,6 +163,7 @@ const ChartDrawing = (() => {
     } else {
       switch (id) {
         case "knit": lines([[12, 6], [12, 18]]); break;
+        case "purl-line": lines([[6, 12], [18, 12]]); break;
         case "purl":
           ctx.arc(12, 12, 1.65, 0, Math.PI * 2);
           ctx.fill();

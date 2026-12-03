@@ -5,7 +5,11 @@ const ChartModel = (() => {
   const basicSymbols = [
     { id: "knit", label: "Лицевая петля" },
     { id: "purl", label: "Изнаночная петля" },
+    { id: "purl-line", label: "Изнаночная петля (черта)" },
     { id: "yarn-over", label: "Накид" },
+  ].map((symbol) => ({ ...symbol, category: "basic" }));
+
+  const legacyBasics = [
     { id: "k2tog", label: "Две вместе вправо", mirror: "ssk" },
     { id: "ssk", label: "Две вместе влево", mirror: "k2tog" },
     { id: "centered", label: "Три вместе, центральная сверху" },
@@ -15,9 +19,31 @@ const ChartModel = (() => {
     { id: "twisted", label: "Скрещённая лицевая" },
     { id: "no-stitch", label: "Нет петли" },
     { id: "edge", label: "Кромочная петля" },
-  ].map((symbol) => ({ ...symbol, category: "basic" }));
+  ];
+  // Source rectangles in the two submitted symbol sheets.
+  const sheetSymbols = [
+    { key: "loop-line", label: "Петля с нижней чертой", crop: [109, 14, 82, 91] },
+    { key: "loop", label: "Петля", crop: [109, 118, 82, 80] },
+    { key: "fork-right", label: "Развилка вправо", crop: [100, 221, 99, 85], mirror: "fork-left" },
+    { key: "fork-right-line", label: "Развилка вправо с нижней чертой", crop: [97, 321, 101, 88], mirror: "fork-left-line" },
+    { key: "fork-left", label: "Развилка влево", crop: [97, 421, 102, 86], mirror: "fork-right" },
+    { key: "fork-left-line", label: "Развилка влево с нижней чертой", crop: [96, 521, 102, 90], mirror: "fork-right-line" },
+    { key: "triple", label: "Три ветви по центру", crop: [88, 623, 118, 82] },
+    { key: "triple-line", label: "Три ветви с нижней чертой", crop: [89, 722, 116, 86] },
+    { key: "triple-right", label: "Три ветви с наклоном вправо", crop: [106, 820, 87, 87], mirror: "triple-left" },
+    { key: "triple-right-line", label: "Три ветви вправо с нижней чертой", crop: [107, 923, 92, 97], mirror: "triple-left-line" },
+    { key: "triple-left", label: "Три ветви с наклоном влево", crop: [102, 1033, 92, 90], mirror: "triple-right" },
+    { key: "triple-left-line", label: "Три ветви влево с нижней чертой", crop: [99, 1138, 97, 100], mirror: "triple-right-line" },
+    { key: "angle-right-line", label: "Угол вправо с верхней чертой", crop: [75, 9, 102, 90], mirror: "angle-left-line", sheet: 2 },
+    { key: "angle-right", label: "Угол вправо", crop: [74, 113, 102, 86], mirror: "angle-left", sheet: 2 },
+    { key: "angle-left-line", label: "Угол влево с верхней чертой", crop: [75, 211, 101, 88], mirror: "angle-right-line", sheet: 2 },
+    { key: "angle-left", label: "Угол влево", crop: [74, 314, 99, 85], mirror: "angle-right", sheet: 2 },
+  ].map(({ key, label, crop, mirror, sheet = 1 }) => ({
+    id: `sheet-${key}`, label, crop, category: "basic", image: `stitches/basic-sheet-${sheet}.png`,
+    ...(mirror ? { mirror: `sheet-${mirror}` } : {}),
+  }));
 
-  // The retired cable symbols remain available to projects that already use them.
+  // Keep rendering the original symbols in charts and fragments saved by earlier releases.
   const legacyCables = [2, 4, 6].flatMap((width) => [
     { id: `cable-${width}-left`, label: `Коса ${width / 2} × ${width / 2} влево`, width, mirror: `cable-${width}-right`, direction: "left" },
     { id: `cable-${width}-right`, label: `Коса ${width / 2} × ${width / 2} вправо`, width, mirror: `cable-${width}-left`, direction: "right" },
@@ -28,8 +54,9 @@ const ChartModel = (() => {
     category: "cables",
     image: `stitches/cable-${String(index + 1).padStart(2, "0")}.png`,
   }));
-  const symbolList = [...basicSymbols, ...attachedCables];
-  const builtins = Object.fromEntries([...symbolList, ...legacyCables].map((symbol) => [symbol.id, symbol]));
+  const symbolList = [...basicSymbols, ...sheetSymbols, ...attachedCables];
+  const builtinList = [...symbolList, ...legacyBasics, ...legacyCables];
+  const builtins = Object.fromEntries(builtinList.map((symbol) => [symbol.id, symbol]));
   const categories = ["basic", "cables", "mine"];
   const imagePattern = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
   const idPattern = /^user-[a-f0-9-]{36}$/;
@@ -94,8 +121,8 @@ const ChartModel = (() => {
 
     const shades = ["#eae1fa", "#ded0f8", "#c7b3ed", "#ded0f8"];
     for (let row = 0; row < chart.rows; row++) {
-      placeSymbol(chart, row, 0, builtins.edge);
-      placeSymbol(chart, row, 17, builtins.edge);
+      placeSymbol(chart, row, 0, builtins["purl-line"]);
+      placeSymbol(chart, row, 17, builtins["purl-line"]);
       if (row === 0 || row === 13) {
         for (let col = 1; col < 17; col++) placeSymbol(chart, row, col, col % 2 ? builtins.purl : builtins.knit);
       }
@@ -111,10 +138,10 @@ const ChartModel = (() => {
         placeSymbol(chart, row, center - spread, builtins["yarn-over"]);
         placeSymbol(chart, row, center + spread, builtins["yarn-over"]);
         if (spread === 1) {
-          placeSymbol(chart, row, center, builtins["centered"]);
+          placeSymbol(chart, row, center, builtins["sheet-triple"]);
         } else {
-          placeSymbol(chart, row, center - spread + 1, row < 7 ? builtins.k2tog : builtins.ssk);
-          placeSymbol(chart, row, center + spread - 1, row < 7 ? builtins.ssk : builtins.k2tog);
+          placeSymbol(chart, row, center - spread + 1, row < 7 ? builtins["sheet-fork-right"] : builtins["sheet-fork-left"]);
+          placeSymbol(chart, row, center + spread - 1, row < 7 ? builtins["sheet-fork-left"] : builtins["sheet-fork-right"]);
           if (spread === 3) placeSymbol(chart, row, center, builtins["purl"]);
         }
       }
@@ -351,7 +378,7 @@ const ChartModel = (() => {
       return {
         symbol: (horizontal && definition.mirror) || cell.symbol, color: cell.color, offset,
         ...(rowOffset ? { rowOffset } : {}),
-        ...(definition.image && Boolean(cell.flipX) !== horizontal ? { flipX: true } : {}),
+        ...(definition.image && Boolean(cell.flipX) !== (horizontal && !definition.mirror) ? { flipX: true } : {}),
         ...(definition.image && Boolean(cell.flipY) !== vertical ? { flipY: true } : {}),
       };
     }));
@@ -389,7 +416,7 @@ const ChartModel = (() => {
     for (const row of chart.cells) {
       for (const { symbol } of row) if (symbol) used.add(symbol);
     }
-    return [...symbolList, ...legacyCables, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
+    return [...builtinList, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
   return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillSymbol, resize, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };

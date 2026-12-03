@@ -202,6 +202,7 @@
 
   function renderSymbols() {
     const palette = byId("symbol-palette");
+    palette.dataset.category = category;
     palette.toggleAttribute("data-editing", editingSymbols);
     const choices = visibleSymbols().filter((item) => item.category === category);
     const buttons = choices.map((item) => paletteTile(item));
