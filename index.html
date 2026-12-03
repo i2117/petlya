@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3f9">
+  <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
+  <title>Петля — редактор схем вязания</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="drawing.js"></script>
+  <script defer src="editor.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" data-icon="logo"></span>
+        <span class="brand-name">Петля</span>
+        <span class="brand-description">Редактор схем вязания</span>
+      </div>
+      <div class="header-actions">
+        <button class="button quiet" id="new-project" type="button" title="Новая схема"><span data-icon="plus"></span><span class="action-text">Новая схема</span></button>
+        <button class="button secondary" id="open-project" type="button" title="Открыть проект JSON"><span data-icon="folder"></span><span class="action-text">Открыть</span></button>
+        <button class="button primary" id="export-project" type="button"><span data-icon="download"></span>Экспорт</button>
+        <input id="import-file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </header>
+
+  <main class="app">
+    <section class="document-bar" aria-label="Текущая схема">
+      <div class="document-name">
+        <h1><input id="project-name" aria-label="Название схемы" maxlength="80" value="Ажурные ромбы" spellcheck="false"></h1>
+        <button id="rename" class="icon-button rename" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
+      </div>
+      <div class="document-actions">
+        <span class="save-status" id="save-status"><span data-icon="check-circle"></span><span id="save-message">Сохранено на устройстве</span></span>
+        <button id="help" class="icon-button help-button" type="button" title="Как пользоваться редактором" aria-label="Как пользоваться редактором"><span data-icon="help"></span></button>
+      </div>
+    </section>
+
+    <div class="layout">
+      <aside class="panel library" aria-label="Палитра редактора">
+        <section class="panel-section">
+          <div class="section-heading"><span class="section-icon" data-icon="symbols"></span><h2>Обозначения</h2></div>
+          <div class="segmented" role="group" aria-label="Группа обозначений" id="symbol-tabs">
+            <button type="button" data-category="basic" aria-pressed="true">Основные</button>
+            <button type="button" data-category="cables" aria-pressed="false">Косы</button>
+          </div>
+          <div id="symbol-palette" class="symbol-palette" aria-label="Символы петель"></div>
+          <div class="symbol-caption" id="symbol-caption"></div>
+        </section>
+        <section class="panel-section color-section">
+          <div class="section-heading"><span class="section-icon" data-icon="palette"></span><h2>Цвет клетки</h2></div>
+          <div class="swatches" id="colors" aria-label="Цвета"></div>
+          <div class="color-controls">
+            <label class="custom-color" title="Выбрать свой цвет">
+              <input id="custom-color" type="color" value="#bba7ea" aria-label="Свой цвет">
+              <span data-icon="plus"></span>
+            </label>
+            <span class="color-value" id="color-value">Без заливки</span>
+            <button class="icon-button" id="eyedropper" type="button" title="Пипетка (I)" aria-label="Пипетка" aria-pressed="false"><span data-icon="pipette"></span></button>
+          </div>
+          <div class="preferences">
+            <label class="switch-label"><span>Наносить символ</span><input id="apply-symbol" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+            <label class="switch-label"><span>Наносить цвет</span><input id="apply-color" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+          </div>
+        </section>
+      </aside>
+
+      <section class="panel workspace" aria-label="Рабочее поле">
+        <header class="workspace-header">
+          <div class="toolbar" role="group" aria-label="Инструменты">
+            <button class="icon-button tool" data-mode="brush" type="button" aria-label="Кисть" title="Кисть (B)" aria-pressed="true"><span data-icon="pencil"></span></button>
+            <button class="icon-button tool" data-mode="erase" type="button" aria-label="Ластик" title="Ластик (E)" aria-pressed="false"><span data-icon="eraser"></span></button>
+            <button class="icon-button tool" data-mode="select" type="button" aria-label="Выделить участок" title="Выделить участок (V)" aria-pressed="false"><span data-icon="select"></span></button>
+            <button class="icon-button tool" data-mode="repeat" type="button" aria-label="Отметить раппорт" title="Отметить раппорт (R)" aria-pressed="false"><span data-icon="repeat"></span></button>
+            <button class="icon-button tool" data-mode="pan" type="button" aria-label="Перемещать схему" title="Перемещать схему" aria-pressed="false"><span data-icon="hand"></span></button>
+            <span class="divider"></span>
+            <button class="icon-button" id="undo" type="button" aria-label="Отменить действие" title="Отменить (Ctrl/⌘ Z)" disabled><span data-icon="undo"></span></button>
+            <button class="icon-button" id="redo" type="button" aria-label="Вернуть действие" title="Вернуть (Ctrl/⌘ Shift Z)" disabled><span data-icon="redo"></span></button>
+          </div>
+          <div class="zoom" role="group" aria-label="Масштаб">
+            <button class="icon-button" id="zoom-out" type="button" aria-label="Уменьшить" title="Уменьшить"><span data-icon="minus"></span></button>
+            <button class="zoom-level" id="zoom-reset" type="button" title="Вернуть масштаб 100%" aria-label="Вернуть масштаб 100%">100%</button>
+            <button class="icon-button" id="zoom-in" type="button" aria-label="Увеличить" title="Увеличить"><span data-icon="plus"></span></button>
+          </div>
+        </header>
+        <div class="board-scroll" id="board-scroll">
+          <div class="board-stage">
+            <div class="chart-paper">
+              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Стрелки перемещают курсор, пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
+            </div>
+          </div>
+        </div>
+        <div class="workspace-footer">
+          <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Выберите символ и проведите по клеткам.</span></div>
+          <span id="cell-address"></span>
+        </div>
+        <div class="selection-bar" id="selection-actions" hidden>
+          <button type="button" class="button secondary" id="copy" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span>Копировать</button>
+          <button type="button" class="button secondary" id="paste" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span>Вставить</button>
+          <button type="button" class="icon-button" id="mirror-horizontal" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
+          <button type="button" class="icon-button" id="mirror-vertical" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
+          <button type="button" class="icon-button" id="delete-selection" aria-label="Очистить выделение" title="Очистить выделенные клетки (Delete)"><span data-icon="trash"></span></button>
+          <button type="button" class="icon-button close-selection" id="cancel-selection" aria-label="Снять выделение" title="Снять выделение (Esc)"><span data-icon="close"></span></button>
+        </div>
+      </section>
+
+      <aside class="panel inspector" aria-label="Параметры схемы">
+        <section class="panel-section">
+          <div class="section-heading"><span class="section-icon" data-icon="grid"></span><h2>Схема</h2></div>
+          <form id="dimensions">
+            <div class="dimension-fields">
+              <label>Петли<input id="columns" name="cols" type="number" min="1" max="100" required></label>
+              <label>Ряды<input id="rows" name="rows" type="number" min="1" max="100" required></label>
+            </div>
+            <div class="dimension-actions">
+              <button class="button secondary full" type="submit">Изменить размер</button>
+              <button id="edges" class="icon-button edge-button" type="button" aria-label="Добавить или убрать клетки с выбранной стороны" title="Изменить край схемы"><span data-icon="resize"></span></button>
+            </div>
+          </form>
+          <div class="preferences">
+            <label class="switch-label"><span>Только лицевые ряды</span><input id="odd-rows" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+            <label class="switch-label"><span>Показывать раппорт</span><input id="repeat-visible" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+          </div>
+        </section>
+        <section class="panel-section legend-section">
+          <div class="section-heading"><span class="section-icon" data-icon="list"></span><h2>Легенда</h2></div>
+          <ul id="legend" class="legend-list"></ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="new-dialog" aria-labelledby="new-title">
+    <form method="dialog" id="new-form">
+      <div class="dialog-heading"><h2 id="new-title">Новая схема</h2><button class="icon-button" value="cancel" formnovalidate aria-label="Закрыть"><span data-icon="close"></span></button></div>
+      <label class="field">Название<input name="title" type="text" value="Новая схема" maxlength="80" required></label>
+      <div class="dimension-fields">
+        <label>Петли<input name="cols" type="number" min="1" max="100" value="18" required></label>
+        <label>Ряды<input name="rows" type="number" min="1" max="100" value="14" required></label>
+      </div>
+      <p class="dialog-note">Текущую схему можно сохранить в JSON через меню «Экспорт».</p>
+      <div class="dialog-actions"><button class="button secondary" value="cancel" formnovalidate>Отмена</button><button class="button primary" value="create">Создать</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="edge-dialog" aria-labelledby="edge-title">
+    <form method="dialog" id="edge-form">
+      <div class="dialog-heading"><h2 id="edge-title">Изменить край схемы</h2><button class="icon-button" value="cancel" formnovalidate aria-label="Закрыть"><span data-icon="close"></span></button></div>
+      <div class="dimension-fields">
+        <label>Сверху<input name="top" type="number" min="-99" max="99" value="0" required></label>
+        <label>Снизу<input name="bottom" type="number" min="-99" max="99" value="0" required></label>
+        <label>Слева<input name="left" type="number" min="-99" max="99" value="0" required></label>
+        <label>Справа<input name="right" type="number" min="-99" max="99" value="0" required></label>
+      </div>
+      <p class="dialog-note">Число со знаком минус убирает клетки с выбранного края. Положительное число добавляет клетки.</p>
+      <p class="form-error" id="edge-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button secondary" value="cancel" formnovalidate>Отмена</button><button class="button primary" value="apply">Применить</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <div class="dialog-heading"><h2 id="export-title">Экспорт схемы</h2><button type="button" class="icon-button" data-close="export-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+    <button class="export-option" id="download-png" type="button"><span class="export-icon" data-icon="image"></span><span><strong>Изображение PNG</strong><small>Сетка, нумерация и легенда для печати</small></span><span data-icon="download"></span></button>
+    <button class="export-option" id="download-json" type="button"><span class="export-icon" data-icon="file"></span><span><strong>Проект JSON</strong><small>Файл для продолжения работы в редакторе</small></span><span data-icon="download"></span></button>
+    <p class="form-error" id="export-error" role="alert"></p>
+  </dialog>
+
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-heading"><h2 id="help-title">Как работать со схемой</h2><button type="button" class="icon-button" data-close="help-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+    <ol class="help-list">
+      <li>Выберите обозначение или цвет и проведите по клеткам. Символ и цвет можно наносить вместе.</li>
+      <li>Инструментом «Выделение» отметьте участок, затем скопируйте его. В режиме вставки можно отразить фрагмент по горизонтали или вертикали.</li>
+      <li>Инструментом «Раппорт» проведите от одного угла повтора до другого.</li>
+      <li>Экспортируйте PNG для печати или JSON для переноса проекта. Последняя схема автоматически сохраняется в браузере.</li>
+    </ol>
+    <p class="dialog-note">С клавиатуры: стрелки перемещают курсор по схеме, пробел наносит символ, цвет или применяет выбранный инструмент.</p>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

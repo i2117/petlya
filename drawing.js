@@ -1,0 +1,273 @@
+"use strict";
+
+const ChartDrawing = (() => {
+  const icons = {
+    logo: '<path d="M5 19c5-3 12-8 12-13a2.8 2.8 0 0 0-5.6 0c0 3 2.4 4.7 7.2 8.1M5 13c3.1 2.8 7.6 5.1 13.3 6.2M5 7l3 3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+    pencil: '<path d="m14 6 4 4m-1.5-6.5a2.1 2.1 0 0 1 3 3L9 17l-5 1 1-5Z"/>',
+    "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.3 2.3 4.7-5"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 1 1 4.7 2.5c-1.3.9-1.8 1.3-1.8 2.5m0 2.8h.01"/>',
+    symbols: '<path d="M6 5v14m6-11a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm8-3v14"/>',
+    palette: '<path d="M21 12a9 9 0 1 0-9 9h1a2 2 0 0 0 1.4-3.4 1.5 1.5 0 0 1 1-2.6H18a3 3 0 0 0 3-3Z"/><path d="M7.5 12h.01m2-4h.01m4.5-.5h.01m3 3h.01"/>',
+    pipette: '<path d="m14.5 6.5 3 3m-5-1 4 4m-2-6 2.4-2.4a2.1 2.1 0 1 1 3 3L11 16l-4 1-2 2-1-1 2-2 1-4 5.5-5.5"/>',
+    eraser: '<path d="M17.8 4.2 21 7.4a1.6 1.6 0 0 1 0 2.2l-8.1 8.1H7l-3.8-3.8a1.6 1.6 0 0 1 0-2.2l7.5-7.5a5 5 0 0 1 7.1 0ZM8 10l7 7m-2 .7H21"/>',
+    select: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/>',
+    repeat: '<path d="M5 8V5m0 3v3m0-3h14m0-3v3m0 0v3M5 16h14M5 13v7m14-7v7"/>',
+    hand: '<path d="M8 13V7.5a1.5 1.5 0 0 1 3 0v4-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-2a1.5 1.5 0 0 1 3 0v4.2a6.3 6.3 0 0 1-6.3 6.3h-.9a6 6 0 0 1-4.9-2.5L4 13a1.5 1.5 0 0 1 2.4-1.8L8 13Z"/>',
+    undo: '<path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/>',
+    redo: '<path d="m16 5 4 4-4 4m4-4H10a5 5 0 0 0 0 10h3"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    paste: '<path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 12h8m-8 4h5"/>',
+    "flip-x": '<path d="M12 3v18M4 17V7l5 10H4Zm16 0V7l-5 10h5Z"/>',
+    "flip-y": '<path d="M3 12h18M7 4h10L7 9V4Zm0 16h10L7 15v5Z"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16"/>',
+    resize: '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6m8-4v4m-2-2h4"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
+    file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 5h6m-6 4h6"/>',
+  };
+
+  function icon(name) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name] ?? ""}</svg>`;
+  }
+
+  function contrast(color) {
+    if (!color) return "#392b4f";
+    const red = parseInt(color.slice(1, 3), 16);
+    const green = parseInt(color.slice(3, 5), 16);
+    const blue = parseInt(color.slice(5, 7), 16);
+    return (red * 299 + green * 587 + blue * 114) / 1000 < 140 ? "#ffffff" : "#392b4f";
+  }
+
+  function drawSymbol(ctx, id, x, y, width, height, ink = "#392b4f", strokeOutline = false) {
+    const symbol = ChartModel.symbols[id];
+    if (!symbol) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(width / 24, height / 24);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    const lines = (points) => {
+      ctx.moveTo(...points[0]);
+      for (const point of points.slice(1)) ctx.lineTo(...point);
+    };
+
+    if (symbol.direction) {
+      ctx.lineWidth = symbol.width >= 4 ? 1.35 : 1.55;
+      const left = symbol.direction === "left";
+      lines([[3, left ? 6 : 18], [6, left ? 6 : 18], [18, left ? 18 : 6], [21, left ? 18 : 6]]);
+      lines([[3, left ? 18 : 6], [6, left ? 18 : 6], [9, left ? 15 : 9]]);
+      lines([[15, left ? 9 : 15], [18, left ? 6 : 18], [21, left ? 6 : 18]]);
+    } else {
+      switch (id) {
+        case "knit": lines([[12, 6], [12, 18]]); break;
+        case "purl":
+          ctx.arc(12, 12, 1.65, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          return;
+        case "yarn-over": ctx.arc(12, 12, 4, 0, Math.PI * 2); break;
+        case "k2tog": lines([[7, 17], [17, 7]]); break;
+        case "ssk": lines([[7, 7], [17, 17]]); break;
+        case "centered": lines([[7, 15], [12, 8], [17, 15]]); break;
+        case "m1r": lines([[7, 16], [16, 7], [16, 12]]); break;
+        case "m1l": lines([[17, 16], [8, 7], [8, 12]]); break;
+        case "slip": lines([[7, 7], [12, 17], [17, 7]]); break;
+        case "twisted": ctx.ellipse(12, 10, 3.5, 4.5, 0, 0, Math.PI * 2); lines([[10, 14], [15, 19]]); break;
+        case "no-stitch": ctx.rect(7, 7, 10, 10); break;
+        case "edge": lines([[8, 11], [16, 11]]); lines([[8, 15], [16, 15]]); break;
+      }
+    }
+    if (strokeOutline) {
+      ctx.save();
+      ctx.strokeStyle = ink === "#ffffff" ? "#392b4f" : "#ffffff";
+      ctx.lineWidth += 1.25;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function symbolCanvas(id, width = 26, height = 24) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    canvas.setAttribute("aria-hidden", "true");
+    const ctx = canvas.getContext("2d");
+    ctx.scale(2, 2);
+    drawSymbol(ctx, id, 1, 1, width - 2, height - 2);
+    return canvas;
+  }
+
+  function metrics(chart, cell) {
+    const x = 22;
+    const y = 20;
+    const width = x + chart.cols * cell + (chart.rows >= 51 && chart.oddRows ? 43 : 34);
+    const height = y + chart.rows * cell + (chart.showRepeat && chart.repeat ? 63 : 39);
+    return { cell, x, y, width, height };
+  }
+
+  function rowNumber(chart, row) {
+    const fromBottom = chart.rows - row;
+    return chart.oddRows ? 2 * fromBottom - 1 : fromBottom;
+  }
+
+  function drawRepeat(ctx, rect, layout) {
+    const { x, y, cell } = layout;
+    const left = x + rect.left * cell;
+    const right = x + (rect.right + 1) * cell;
+    const gridBottom = layout.height - 63;
+    const baseline = gridBottom + 37;
+    ctx.save();
+    ctx.strokeStyle = "#754dc6";
+    ctx.lineWidth = 1.35;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(left + 1, y + rect.top * cell + 1, right - left - 2, (rect.bottom - rect.top + 1) * cell - 2);
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(left, baseline - 4);
+    ctx.lineTo(left, baseline + 3);
+    ctx.lineTo(right, baseline + 3);
+    ctx.lineTo(right, baseline - 4);
+    ctx.stroke();
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.fillStyle = "#613aaf";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Раппорт", (left + right) / 2, baseline + 13);
+    ctx.restore();
+  }
+
+  function drawChart(ctx, chart, layout) {
+    const { cell, x, y } = layout;
+    const width = chart.cols * cell;
+    const height = chart.rows * cell;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, layout.width, layout.height);
+    ctx.fillStyle = "#fdfcfe";
+    ctx.fillRect(x, y, width, height);
+
+    for (const [rowIndex, row] of chart.cells.entries()) {
+      for (const [col, value] of row.entries()) {
+        if (!value.color && value.symbol !== "no-stitch") continue;
+        ctx.fillStyle = value.color ?? "#edeaf0";
+        ctx.fillRect(x + col * cell, y + rowIndex * cell, cell, cell);
+      }
+    }
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#dcd4e6";
+    ctx.beginPath();
+    for (let col = 1; col < chart.cols; col++) {
+      const position = x + col * cell + .5;
+      ctx.moveTo(position, y);
+      ctx.lineTo(position, y + height);
+    }
+    for (let row = 1; row < chart.rows; row++) {
+      const position = y + row * cell + .5;
+      ctx.moveTo(x, position);
+      ctx.lineTo(x + width, position);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "#b6a9c8";
+    ctx.strokeRect(x + .5, y + .5, width, height);
+
+    for (const [rowIndex, row] of chart.cells.entries()) {
+      for (const [col, value] of row.entries()) {
+        if (!value.symbol || value.offset) continue;
+        const span = ChartModel.symbolWidth(value.symbol);
+        const ink = contrast(value.color);
+        const outlined = span > 1 && row.slice(col, col + span).some((part) => contrast(part.color) !== ink);
+        drawSymbol(ctx, value.symbol, x + col * cell, y + rowIndex * cell, cell * span, cell, ink, outlined);
+      }
+    }
+
+    ctx.fillStyle = "#655b74";
+    ctx.font = `500 ${Math.min(14, Math.max(9, Math.floor(cell * .52)))}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let col = 0; col < chart.cols; col++) {
+      const number = chart.cols - col;
+      if (cell < 18 && number >= 10 && number % 2 !== 0) continue;
+      ctx.fillText(number, x + (col + .5) * cell, y + height + 15);
+    }
+    for (let row = 0; row < chart.rows; row++) {
+      ctx.fillText(rowNumber(chart, row), x + width + 14, y + (row + .5) * cell);
+    }
+    if (chart.showRepeat && chart.repeat) drawRepeat(ctx, chart.repeat, layout);
+  }
+
+  function highlight(ctx, layout, rect, variant = "hover") {
+    if (!rect) return;
+    const { x, y, cell } = layout;
+    const left = x + rect.left * cell + 1;
+    const top = y + rect.top * cell + 1;
+    const width = (rect.right - rect.left + 1) * cell - 1;
+    const height = (rect.bottom - rect.top + 1) * cell - 1;
+    const invalid = variant === "invalid";
+    ctx.save();
+    ctx.fillStyle = invalid ? "#b7395b26" : "#7852c72b";
+    ctx.strokeStyle = invalid ? "#a33153" : "#6842c2";
+    ctx.lineWidth = variant === "hover" ? 1.25 : 1.65;
+    if (variant === "selection" || variant === "paste") ctx.setLineDash([5, 3]);
+    ctx.fillRect(left, top, width, height);
+    ctx.strokeRect(left, top, width, height);
+    ctx.restore();
+  }
+
+  function exportCanvas(chart) {
+    const layout = metrics(chart, 34);
+    const symbols = ChartModel.legend(chart);
+    const hasRepeat = chart.showRepeat && chart.repeat;
+    const legendRows = symbols.length + Number(Boolean(hasRepeat));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(layout.width + 56, 390);
+    canvas.height = layout.height + 90 + (legendRows ? 43 + legendRows * 28 : 0);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#282239";
+    ctx.font = "700 25px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.fillText(chart.title, 28, 34, canvas.width - 56);
+    ctx.save();
+    ctx.translate(28, 58);
+    drawChart(ctx, chart, layout);
+    ctx.restore();
+    if (!legendRows) return canvas;
+
+    const top = layout.height + 72;
+    ctx.fillStyle = "#282239";
+    ctx.font = "700 17px system-ui, sans-serif";
+    ctx.fillText("Условные обозначения", 28, top);
+    ctx.font = "15px system-ui, sans-serif";
+    symbols.forEach((symbol, index) => {
+      const y = top + 27 + index * 28;
+      ctx.strokeStyle = "#dcd4e6";
+      ctx.strokeRect(28.5, y - 10.5, 28, 22);
+      drawSymbol(ctx, symbol.id, 29, y - 10, 27, 21);
+      ctx.fillText(symbol.label, 66, y);
+    });
+    if (hasRepeat) {
+      const y = top + 27 + symbols.length * 28;
+      ctx.fillStyle = "#613aaf";
+      ctx.fillText("Раппорт", 28, y);
+    }
+    return canvas;
+  }
+
+  return { icon, symbolCanvas, metrics, rowNumber, drawChart, highlight, exportCanvas };
+})();
