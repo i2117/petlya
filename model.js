@@ -291,7 +291,8 @@ const ChartModel = (() => {
     return true;
   }
 
-  function paint(chart, { row, col }, mode, definition, color, applySymbol, applyColor) {
+  function paint(chart, point, mode, definition, color, applySymbol, applyColor, onSymbolPlaced) {
+    const { row, col } = point;
     if (mode === "erase") {
       const line = chart.cells[row];
       const changed = clearSymbol(chart, row, col) || line[col].color !== null;
@@ -303,6 +304,7 @@ const ChartModel = (() => {
     const height = heightOf(stamp);
     if (col + width > chart.cols || row + height > chart.rows) return false;
     let changed = Boolean(stamp && placeSymbol(chart, row, col, stamp));
+    if (changed) onSymbolPlaced?.(point, stamp);
     if (applyColor) {
       for (let dy = 0; dy < height; dy++) {
         const line = chart.cells[row + dy];

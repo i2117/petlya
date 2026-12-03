@@ -291,6 +291,22 @@ const ChartDrawing = (() => {
     return { top, bottom: bottomRuler, left, right: rightRuler, content };
   }
 
+  function numberingHit(chart, layout, rulers, x, y) {
+    const { cell, columnRail, leftRail, rightRail } = layout;
+    const { top, bottom, left, right, content } = rulers;
+    const onTop = y >= top && y < top + columnRail;
+    const onBottom = y >= bottom && y < bottom + columnRail;
+    if ((onTop || onBottom) && x >= content.left && x < content.right) {
+      return { col: Math.floor((x - layout.x) / cell) };
+    }
+    if (y < content.top || y >= content.bottom) return null;
+    const row = Math.floor((y - layout.y) / cell);
+    const sides = rowLabelSides(chart, rowNumber(chart, row));
+    const onLeft = x >= left && x < left + leftRail;
+    const onRight = x >= right && x < right + rightRail;
+    return (sides.left && onLeft) || (sides.right && onRight) ? { row } : null;
+  }
+
   function drawRepeat(ctx, rect, layout) {
     const { x, y, cell } = layout;
     const left = x + rect.left * cell;
@@ -435,7 +451,7 @@ const ChartDrawing = (() => {
       ctx.fillText(number, center, top + columnRail / 2);
       ctx.fillText(number, center, bottom + columnRail / 2);
     }
-    if (focused) {
+    if (focused?.col != null) {
       const number = chart.cols - focused.col;
       const center = x + (focused.col + .5) * cell;
       if (center + cell / 2 > content.left && center - cell / 2 < content.right) {
@@ -476,7 +492,7 @@ const ChartDrawing = (() => {
       if (sides.left) ctx.fillText(number, left + leftRail / 2, center);
       if (sides.right) ctx.fillText(number, right + rightRail / 2, center);
     }
-    if (focused) {
+    if (focused?.row != null) {
       const number = rowNumber(chart, focused.row);
       const center = y + (focused.row + .5) * cell;
       if (center + cell / 2 > content.top && center - cell / 2 < content.bottom) {
@@ -511,6 +527,27 @@ const ChartDrawing = (() => {
     ctx.fillStyle = "#655b74";
     drawColumnNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
     drawRowNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
+  }
+
+  function highlightStroke(ctx, layout, view, stamps) {
+    if (!stamps.length) return;
+    const { x, y, cell } = layout;
+    ctx.save();
+    ctx.beginPath();
+    for (const { row, col, width, height } of stamps) {
+      const left = x + col * cell;
+      const top = y + row * cell;
+      const w = width * cell;
+      const h = height * cell;
+      if (left + w <= view.x || top + h <= view.y || left >= view.x + view.width || top >= view.y + view.height) continue;
+      ctx.rect(left + 1, top + 1, w - 2, h - 2);
+    }
+    ctx.fillStyle = "#8d62ce45";
+    ctx.strokeStyle = "#7045b7";
+    ctx.lineWidth = 1.35;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   function highlight(ctx, layout, rect, variant = "hover") {
@@ -590,5 +627,5 @@ const ChartDrawing = (() => {
     return canvas;
   }
 
-  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, rulerPositions, drawChart, drawNumbering, highlightAxes, highlight, exportCanvas };
+  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, rulerPositions, numberingHit, drawChart, drawNumbering, highlightAxes, highlightStroke, highlight, exportCanvas };
 })();

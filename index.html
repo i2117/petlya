@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=5">
-  <script defer src="model.js?v=5"></script>
-  <script defer src="drawing.js?v=5"></script>
-  <script defer src="editor.js?v=5"></script>
+  <link rel="stylesheet" href="style.css?v=6">
+  <script defer src="model.js?v=6"></script>
+  <script defer src="drawing.js?v=6"></script>
+  <script defer src="editor.js?v=6"></script>
 </head>
 <body>
   <header class="app-header">
@@ -114,13 +114,16 @@
         <div class="board-scroll" id="board-scroll">
           <div class="board-stage">
             <div class="chart-paper">
-              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Стрелки перемещают курсор, пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
+              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
             </div>
           </div>
         </div>
         <div class="workspace-footer">
           <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Выберите символ и проведите по клеткам.</span></div>
-          <span id="cell-address"></span>
+          <div class="workspace-meta">
+            <span id="stroke-count" class="stroke-count" hidden></span>
+            <span id="cell-address"></span>
+          </div>
         </div>
       </section>
 
@@ -230,7 +233,7 @@
     <div class="dialog-heading"><h2 id="help-title">Как работать со схемой</h2><button type="button" class="icon-button" data-close="help-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
     <ol class="help-list">
       <li>Выберите обозначение или цвет и проведите по клеткам. Символ и цвет можно наносить вместе.</li>
-      <li>Инструментом «Выделение» отметьте участок. Выберите символ и нажмите «Заполнить символом» или сохраните фрагмент в «Мои» для повторной вставки.</li>
+      <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Выделение можно заполнить символом, скопировать или сохранить в «Мои».</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>

@@ -59,6 +59,9 @@
   let mirrorX = false;
   let mirrorY = false;
   let gesture = null;
+  let strokeFeedback = null;
+  const symbolPlural = new Intl.PluralRules("ru");
+  const symbolForms = { one: "символ", few: "символа", many: "символов", other: "символа" };
   let toastTimer;
 
   async function openStorage() {
@@ -379,6 +382,23 @@
     };
   }
 
+  function selectedNumber() {
+    if (mode !== "select" || !selection) return null;
+    const { top, bottom, left, right } = selection;
+    if (top === bottom && left === 0 && right === chart.cols - 1) return { row: top };
+    if (left === right && top === 0 && bottom === chart.rows - 1) return { col: left };
+    return null;
+  }
+
+  function renderStrokeCount() {
+    const counter = byId("stroke-count");
+    counter.hidden = !strokeFeedback;
+    if (!strokeFeedback) return;
+    const count = strokeFeedback.stamps.length;
+    const text = `${count} ${symbolForms[symbolPlural.select(count)]} за мазок`;
+    if (counter.textContent !== text) counter.textContent = text;
+  }
+
   function draw() {
     frame = 0;
     if (baseDirty) {
@@ -408,8 +428,11 @@
     ctx.drawImage(base, 0, 0);
     ctx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
     if (pointer && !gesture) hover = pointerCell(pointer);
+    const overNumber = pointer && !gesture ? pointerNumber(pointer) : null;
+    canvas.toggleAttribute("data-over-number", Boolean(overNumber));
     const point = gesture?.type === "pan" ? null : hover ?? (keyboard && document.activeElement === canvas ? cursor : null);
     D.highlightAxes(ctx, layout, point);
+    if (strokeFeedback?.highlighted) D.highlightStroke(ctx, layout, view, strokeFeedback.stamps);
     if (selection && mode === "select") D.highlight(ctx, layout, selection, "selection");
     if (selectionStart && mode === "repeat") {
       D.highlight(ctx, layout, M.bounds(selectionStart, hover ?? cursor), "selection");
@@ -424,8 +447,13 @@
         left: point.col, right: Math.min(chart.cols - 1, point.col + cols - 1),
       }, valid ? (mode === "paste" ? "paste" : "hover") : "invalid");
     }
-    D.drawNumbering(ctx, chart, layout, view, rulers, point);
-    byId("cell-address").textContent = point ? `Ряд ${D.rowNumber(chart, point.row)} · Петля ${chart.cols - point.col}` : `${chart.cols} × ${chart.rows}`;
+    const focusedNumber = point ?? overNumber ?? selectedNumber();
+    D.drawNumbering(ctx, chart, layout, view, rulers, focusedNumber);
+    const address = [];
+    if (focusedNumber?.row != null) address.push(`Ряд ${D.rowNumber(chart, focusedNumber.row)}`);
+    if (focusedNumber?.col != null) address.push(`Петля ${chart.cols - focusedNumber.col}`);
+    byId("cell-address").textContent = address.join(" · ") || `${chart.cols} × ${chart.rows}`;
+    renderStrokeCount();
   }
 
   function commit(previous, resetInputs = false) {
@@ -446,6 +474,7 @@
   function replaceChart(next) {
     const previous = chart;
     chart = next;
+    strokeFeedback = null;
     selection = null;
     selectionStart = null;
     hover = null;
@@ -457,6 +486,7 @@
     if (!from.length || gesture) return;
     to.push(chart);
     chart = from.pop();
+    strokeFeedback = null;
     selection = null;
     selectionStart = null;
     hover = null;
@@ -466,6 +496,7 @@
 
   function setMode(next) {
     mode = next;
+    strokeFeedback = null;
     selectionStart = null;
     if (next !== "select") selection = null;
     updateTools();
@@ -510,6 +541,24 @@
 
   function rememberPointer(event) {
     pointer = event.pointerType === "touch" ? null : { clientX: event.clientX, clientY: event.clientY };
+  }
+
+  function pointerNumber(event) {
+    if (!rulers) return null;
+    const rect = paper.getBoundingClientRect();
+    return D.numberingHit(chart, layout, rulers, event.clientX - rect.left, event.clientY - rect.top);
+  }
+
+  function selectWholeAxis(number) {
+    if (number.row != null) {
+      cursor = { ...cursor, row: number.row };
+      selection = { top: number.row, bottom: number.row, left: 0, right: chart.cols - 1 };
+    } else {
+      cursor = { ...cursor, col: number.col };
+      selection = { top: 0, bottom: chart.rows - 1, left: number.col, right: number.col };
+    }
+    hover = null;
+    setMode("select");
   }
 
   function pointerCell(event, clamp = false) {
@@ -591,8 +640,13 @@
     if (M.eraseBlock(chart, selection)) commit(previous);
   }
 
+  function recordStrokeStamp(point, definition) {
+    if (!strokeFeedback) return;
+    strokeFeedback.stamps.push({ ...point, width: M.widthOf(definition), height: M.heightOf(definition) });
+  }
+
   function brushAt(point) {
-    if (M.paint(chart, point, mode, activeSymbol(), color, applySymbol, applyColor)) {
+    if (M.paint(chart, point, mode, activeSymbol(), color, applySymbol, applyColor, recordStrokeStamp)) {
       gesture.changed = true;
       invalidate();
     }
@@ -615,13 +669,19 @@
 
   canvas.addEventListener("pointerdown", (event) => {
     if (gesture || (event.button !== 0 && event.button !== 1)) return;
+    const number = event.button === 0 ? pointerNumber(event) : null;
     const panning = mode === "pan" || event.button === 1;
     const point = pointerCell(event);
-    if (!point && !panning) return;
+    if (!number && !point && !panning) return;
     event.preventDefault();
     keyboard = false;
     rememberPointer(event);
     canvas.focus({ preventScroll: true });
+    strokeFeedback = null;
+    if (number) {
+      selectWholeAxis(number);
+      return;
+    }
 
     if (panning) {
       gesture = { type: "pan", pointer: event.pointerId, x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop };
@@ -637,6 +697,7 @@
       updateTools();
     } else {
       gesture = { type: "stroke", pointer: event.pointerId, before: M.cloneChart(chart), last: point, changed: false };
+      if (mode === "brush" && applySymbol && activeSymbol()) strokeFeedback = { stamps: [], highlighted: true };
       brushAt(point);
     }
     if (gesture) canvas.setPointerCapture(event.pointerId);
@@ -654,6 +715,7 @@
       return;
     }
     keyboard = false;
+    if (!gesture && strokeFeedback) strokeFeedback.highlighted = false;
     const point = pointerCell(event, Boolean(gesture));
     hover = point;
     if (point) {
@@ -693,6 +755,7 @@
     if (gesture) return;
     pointer = null;
     hover = null;
+    if (strokeFeedback) strokeFeedback.highlighted = false;
     requestPaint();
   });
   canvas.addEventListener("focus", requestPaint);
