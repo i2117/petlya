@@ -60,7 +60,9 @@
   let mirrorY = false;
   let gesture = null;
   let strokeFeedback = null;
-  const symbolPlural = new Intl.PluralRules("ru");
+  const countPlural = new Intl.PluralRules("ru");
+  const countFormat = new Intl.NumberFormat("ru");
+  const stitchForms = { one: "петля", few: "петли", many: "петель", other: "петли" };
   const symbolForms = { one: "символ", few: "символа", many: "символов", other: "символа" };
   let toastTimer;
 
@@ -390,12 +392,24 @@
     return null;
   }
 
+  function renderSelectionCount() {
+    const counter = byId("selection-count");
+    counter.hidden = mode !== "select" || !selection;
+    if (counter.hidden) return;
+    const { top, bottom, left, right } = selection;
+    const count = (bottom - top + 1) * (right - left + 1);
+    const form = countPlural.select(count);
+    const verb = form === "one" ? "Выделена" : "Выделено";
+    const text = `${verb} ${countFormat.format(count)} ${stitchForms[form]}`;
+    if (counter.textContent !== text) counter.textContent = text;
+  }
+
   function renderStrokeCount() {
     const counter = byId("stroke-count");
     counter.hidden = !strokeFeedback;
     if (!strokeFeedback) return;
     const count = strokeFeedback.stamps.length;
-    const text = `${count} ${symbolForms[symbolPlural.select(count)]} за мазок`;
+    const text = `${countFormat.format(count)} ${symbolForms[countPlural.select(count)]} за мазок`;
     if (counter.textContent !== text) counter.textContent = text;
   }
 
@@ -403,7 +417,7 @@
     frame = 0;
     if (baseDirty) {
       const baseSize = Math.max(13, Math.min(30, Math.floor((scroller.clientWidth - 88) / Math.max(18, Math.min(chart.cols, 28)))));
-      layout = D.metrics(chart, Math.max(6, Math.round(baseSize * zoom / 100)));
+      layout = D.metrics(chart, Math.max(6, Math.round(baseSize * zoom / 100)), baseCtx);
       paper.style.width = `${layout.width}px`;
       paper.style.height = `${layout.height}px`;
       view = measureView();
@@ -454,6 +468,7 @@
     if (focusedNumber?.col != null) address.push(`Петля ${chart.cols - focusedNumber.col}`);
     byId("cell-address").textContent = address.join(" · ") || `${chart.cols} × ${chart.rows}`;
     renderStrokeCount();
+    renderSelectionCount();
   }
 
   function commit(previous, resetInputs = false) {
@@ -546,7 +561,7 @@
   function pointerNumber(event) {
     if (!rulers) return null;
     const rect = paper.getBoundingClientRect();
-    return D.numberingHit(chart, layout, rulers, event.clientX - rect.left, event.clientY - rect.top);
+    return D.numberingHit(chart, layout, rulers, event.clientX - rect.left, event.clientY - rect.top, view);
   }
 
   function selectWholeAxis(number) {
@@ -696,8 +711,12 @@
       if (mode === "select") selection = M.bounds(point, point);
       updateTools();
     } else {
-      gesture = { type: "stroke", pointer: event.pointerId, before: M.cloneChart(chart), last: point, changed: false };
-      if (mode === "brush" && applySymbol && activeSymbol()) strokeFeedback = { stamps: [], highlighted: true };
+      const drawingSymbols = mode === "brush" && applySymbol && activeSymbol();
+      gesture = {
+        type: "stroke", pointer: event.pointerId, before: M.cloneChart(chart), last: point,
+        lockedRow: drawingSymbols ? point.row : null, changed: false,
+      };
+      if (drawingSymbols) strokeFeedback = { stamps: [], highlighted: true };
       brushAt(point);
     }
     if (gesture) canvas.setPointerCapture(event.pointerId);
@@ -716,7 +735,8 @@
     }
     keyboard = false;
     if (!gesture && strokeFeedback) strokeFeedback.highlighted = false;
-    const point = pointerCell(event, Boolean(gesture));
+    const cell = pointerCell(event, Boolean(gesture));
+    const point = cell && gesture?.type === "stroke" && gesture.lockedRow != null ? { row: gesture.lockedRow, col: cell.col } : cell;
     hover = point;
     if (point) {
       cursor = point;

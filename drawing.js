@@ -260,10 +260,20 @@ const ChartDrawing = (() => {
     return chart.rowLabelMode === "even-left" || chart.rowLabelMode === "odd-left";
   }
 
-  function metrics(chart, cell) {
+  function metrics(chart, cell, ctx) {
     const gutter = 12;
     const rowRail = rowNumber(chart, 0) >= 100 ? 34 : 28;
-    const columnRail = 25;
+    const fontSize = Math.min(14, Math.max(9, Math.floor(cell * .52)));
+    ctx.save();
+    ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+    let digitWidth = 0;
+    for (let digit = 0; digit <= 9; digit++) digitWidth = Math.max(digitWidth, ctx.measureText(String(digit)).width);
+    ctx.restore();
+    const columnLabelWidth = digitWidth * String(chart.cols).length;
+    const edgeAllowance = Math.max(0, (columnLabelWidth - cell) / 2);
+    const columnLanes = Math.min(chart.cols, Math.ceil((columnLabelWidth + 2 + edgeAllowance) / cell));
+    const laneHeight = fontSize + 2;
+    const columnRail = Math.max(25, columnLanes * laneHeight + 6);
     const first = rowLabelSides(chart, 1);
     const second = chart.oddRows || chart.rows < 2 ? first : rowLabelSides(chart, 2);
     const leftRail = first.left || second.left ? rowRail : 0;
@@ -275,7 +285,7 @@ const ChartDrawing = (() => {
     const repeatSpace = chart.showRepeat && chart.repeat ? 33 : 0;
     const width = right + rightRail + gutter;
     const height = bottom + columnRail + gutter + repeatSpace;
-    return { cell, x, y, right, bottom, width, height, columnRail, leftRail, rightRail };
+    return { cell, x, y, right, bottom, width, height, fontSize, columnLabelWidth, columnLanes, laneHeight, columnRail, leftRail, rightRail };
   }
 
   function rulerPositions(layout, view) {
@@ -291,14 +301,50 @@ const ChartDrawing = (() => {
     return { top, bottom: bottomRuler, left, right: rightRuler, content };
   }
 
-  function numberingHit(chart, layout, rulers, x, y) {
+  function columnLabelBounds(layout, content, view) {
+    const overhang = layout.columnLabelWidth / 2 + 2;
+    return {
+      left: Math.max(view?.x ?? 0, content.left - overhang),
+      right: Math.min(view ? view.x + view.width : layout.width, content.right + overhang),
+    };
+  }
+
+  function columnLabelCenter(layout, bounds, col) {
+    const center = layout.x + (col + .5) * layout.cell;
+    const inset = Math.min((bounds.right - bounds.left) / 2, layout.columnLabelWidth / 2);
+    return Math.min(bounds.right - inset, Math.max(bounds.left + inset, center));
+  }
+
+  function columnLaneCenter(layout, lane) {
+    return (layout.columnRail - layout.columnLanes * layout.laneHeight) / 2 + (lane + .5) * layout.laneHeight;
+  }
+
+  function columnLabelHit(chart, layout, rulers, x, y, view, onTop) {
+    const { content, top, bottom } = rulers;
+    const { columnRail, columnLanes, laneHeight, cell } = layout;
+    const colPosition = (x - layout.x) / cell;
+    if (columnLanes > 1) {
+      const fromGrid = onTop ? top + columnRail - y : y - bottom;
+      const lane = Math.floor((fromGrid - columnLaneCenter(layout, 0) + laneHeight / 2) / laneHeight);
+      if (lane >= 0 && lane < columnLanes) {
+        const col = lane + Math.round((colPosition - .5 - lane) / columnLanes) * columnLanes;
+        const colStart = layout.x + col * cell;
+        if (col >= 0 && col < chart.cols && colStart + cell > content.left && colStart < content.right) {
+          const bounds = columnLabelBounds(layout, content, view);
+          const center = columnLabelCenter(layout, bounds, col);
+          if (Math.abs(x - center) <= layout.columnLabelWidth / 2 + 1) return { col };
+        }
+      }
+    }
+    return x >= content.left && x < content.right ? { col: Math.floor(colPosition) } : null;
+  }
+
+  function numberingHit(chart, layout, rulers, x, y, view) {
     const { cell, columnRail, leftRail, rightRail } = layout;
     const { top, bottom, left, right, content } = rulers;
     const onTop = y >= top && y < top + columnRail;
     const onBottom = y >= bottom && y < bottom + columnRail;
-    if ((onTop || onBottom) && x >= content.left && x < content.right) {
-      return { col: Math.floor((x - layout.x) / cell) };
-    }
+    if (onTop || onBottom) return columnLabelHit(chart, layout, rulers, x, y, view, onTop);
     if (y < content.top || y >= content.bottom) return null;
     const row = Math.floor((y - layout.y) / cell);
     const sides = rowLabelSides(chart, rowNumber(chart, row));
@@ -431,40 +477,39 @@ const ChartDrawing = (() => {
     if (rightRail) ctx.fillRect(right, content.top, 1, height);
   }
 
-  function drawColumnNumbers(ctx, chart, layout, rulers, range, fontSize, focused) {
-    const { cell, x, columnRail } = layout;
+  function drawColumnNumbers(ctx, chart, layout, rulers, range, view, focused) {
+    const { cell, x, columnRail, columnLanes, fontSize } = layout;
     const { top, bottom, content } = rulers;
-    const width = content.right - content.left;
-    const step = Math.max(1, Math.ceil((ctx.measureText(String(chart.cols)).width + 2) / cell));
+    const bounds = columnLabelBounds(layout, content, view);
+    const width = bounds.right - bounds.left;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(content.left, top, width, columnRail);
-    ctx.rect(content.left, bottom, width, columnRail);
+    ctx.rect(bounds.left, top, width, columnRail);
+    ctx.rect(bounds.left, bottom, width, columnRail);
     ctx.clip();
-
-    for (let col = range.left; col < range.right; col++) {
-      const number = chart.cols - col;
-      if (col === focused?.col || (number - 1) % step !== 0) continue;
-      const center = x + (col + .5) * cell;
-      const halfWidth = ctx.measureText(String(number)).width / 2;
-      if (center - halfWidth < content.left || center + halfWidth > content.right) continue;
-      ctx.fillText(number, center, top + columnRail / 2);
-      ctx.fillText(number, center, bottom + columnRail / 2);
-    }
     if (focused?.col != null) {
-      const number = chart.cols - focused.col;
-      const center = x + (focused.col + .5) * cell;
-      if (center + cell / 2 > content.left && center - cell / 2 < content.right) {
-        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
-        const labelWidth = Math.min(width, Math.max(cell, ctx.measureText(String(number)).width + 6));
-        const left = Math.min(content.right - labelWidth, Math.max(content.left, center - labelWidth / 2));
-        ctx.fillStyle = "#e8ddf8";
-        ctx.fillRect(left, top, labelWidth, columnRail);
-        ctx.fillRect(left, bottom, labelWidth, columnRail);
+      const focusedX = x + focused.col * cell;
+      ctx.save();
+      ctx.fillStyle = "#e8ddf8";
+      ctx.fillRect(focusedX, top, cell, columnRail);
+      ctx.fillRect(focusedX, bottom, cell, columnRail);
+      ctx.restore();
+    }
+    for (let col = range.left; col < range.right; col++) {
+      const columnStart = x + col * cell;
+      if (columnStart + cell <= content.left || columnStart >= content.right) continue;
+      const laneCenter = columnLaneCenter(layout, col % columnLanes);
+      const center = columnLabelCenter(layout, bounds, col);
+      const active = col === focused?.col;
+      if (active) {
+        ctx.save();
         ctx.fillStyle = "#5231a6";
-        ctx.fillText(number, left + labelWidth / 2, top + columnRail / 2);
-        ctx.fillText(number, left + labelWidth / 2, bottom + columnRail / 2);
+        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
       }
+      const number = chart.cols - col;
+      ctx.fillText(number, center, top + columnRail - laneCenter);
+      ctx.fillText(number, center, bottom + laneCenter);
+      if (active) ctx.restore();
     }
     ctx.restore();
   }
@@ -520,12 +565,12 @@ const ChartDrawing = (() => {
     const visibleRulers = { ...rulers, content };
     const range = visibleCells(layout, chart.rows, chart.cols, view);
     drawRulerBackground(ctx, layout, visibleRulers);
-    const fontSize = Math.min(14, Math.max(9, Math.floor(layout.cell * .52)));
+    const { fontSize } = layout;
     ctx.font = `500 ${fontSize}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#655b74";
-    drawColumnNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
+    drawColumnNumbers(ctx, chart, layout, visibleRulers, range, view, focused);
     drawRowNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
   }
 
@@ -568,9 +613,9 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function exportLayout(chart, legendItems) {
+  function exportLayout(chart, legendItems, ctx) {
     for (let cell = 34; cell > 0; cell--) {
-      const layout = metrics(chart, cell);
+      const layout = metrics(chart, cell, ctx);
       const width = Math.max(layout.width + 56, 390);
       const columns = Math.max(1, Math.floor((width - 56) / 304));
       const legendRows = Math.ceil(legendItems / columns);
@@ -590,10 +635,10 @@ const ChartDrawing = (() => {
     const items = symbols.map((definition) => ({ definition, label: definition.label }));
     if (hasRepeat) items.push({ label: "Раппорт" });
     const canvas = document.createElement("canvas");
-    const { layout, width, height, columns } = exportLayout(chart, items.length);
+    const ctx = canvas.getContext("2d");
+    const { layout, width, height, columns } = exportLayout(chart, items.length, ctx);
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext("2d");
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#282239";

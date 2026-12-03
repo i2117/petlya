@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=6">
-  <script defer src="model.js?v=6"></script>
-  <script defer src="drawing.js?v=6"></script>
-  <script defer src="editor.js?v=6"></script>
+  <link rel="stylesheet" href="style.css?v=7">
+  <script defer src="model.js?v=7"></script>
+  <script defer src="drawing.js?v=7"></script>
+  <script defer src="editor.js?v=7"></script>
 </head>
 <body>
   <header class="app-header">
@@ -121,6 +121,7 @@
         <div class="workspace-footer">
           <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Выберите символ и проведите по клеткам.</span></div>
           <div class="workspace-meta">
+            <span id="selection-count" class="selection-count" hidden></span>
             <span id="stroke-count" class="stroke-count" hidden></span>
             <span id="cell-address"></span>
           </div>

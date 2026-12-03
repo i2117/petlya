@@ -143,7 +143,7 @@ h1, h2, p { margin: 0; }
 #tool-hint { display: flex; gap: 7px; align-items: center; }
 #tool-hint svg { width: 16px; height: 16px; color: var(--accent); }
 .workspace-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; margin-inline-start: auto; }
-.stroke-count { padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-dark); font-size: .8125rem; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stroke-count, .selection-count { padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-dark); font-size: .8125rem; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #cell-address { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .selection-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 7px 11px; border-bottom: 1px solid var(--line); }
 .selection-bar .button { min-height: 34px; padding-inline: 8px; }
