@@ -3,6 +3,9 @@
 const ChartDrawing = (() => {
   const icons = {
     logo: '<path d="M5 19c5-3 12-8 12-13a2.8 2.8 0 0 0-5.6 0c0 3 2.4 4.7 7.2 8.1M5 13c3.1 2.8 7.6 5.1 13.3 6.2M5 7l3 3"/>',
+    eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+    "eye-off": '<path d="m4 4 16 16M3 12s1.3-2.2 3.7-4m4-1.9c.4-.1.8-.1 1.3-.1 6 0 9 6 9 6s-.8 1.3-2.4 2.8m-3 2.2c-1.1.6-2.3 1-3.6 1-6 0-9-6-9-6"/>',
+    fill: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 8v8m6-8v8"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
@@ -45,9 +48,40 @@ const ChartDrawing = (() => {
     return (red * 299 + green * 587 + blue * 114) / 1000 < 140 ? "#ffffff" : "#392b4f";
   }
 
-  function drawSymbol(ctx, id, x, y, width, height, ink = "#392b4f", strokeOutline = false) {
-    const symbol = ChartModel.symbols[id];
-    if (!symbol) return;
+  const symbolImages = new Map();
+  let onImageReady = () => {};
+
+  function imageEntry(url) {
+    if (symbolImages.has(url)) return symbolImages.get(url);
+    const image = new Image();
+    const ready = new Promise((resolve) => {
+      image.onload = () => { resolve(true); onImageReady(); };
+      image.onerror = () => resolve(false);
+    });
+    const entry = { image, ready };
+    symbolImages.set(url, entry);
+    image.src = url;
+    return entry;
+  }
+
+  function watchImages(listener) {
+    onImageReady = listener;
+  }
+
+  function drawSymbol(ctx, definition, x, y, width, height, ink = "#392b4f", strokeOutline = false, cell) {
+    if (!definition) return;
+    if (definition.image) {
+      const { image } = imageEntry(definition.image);
+      if (!image.complete || !image.naturalWidth) return;
+      ctx.save();
+      ctx.translate(x + (cell?.flipX ? width : 0), y + (cell?.flipY ? height : 0));
+      ctx.scale(cell?.flipX ? -1 : 1, cell?.flipY ? -1 : 1);
+      ctx.imageSmoothingEnabled = !definition.image.startsWith("stitches/");
+      ctx.drawImage(image, 0, 0, width, height);
+      ctx.restore();
+      return;
+    }
+    const { id } = definition;
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(width / 24, height / 24);
@@ -62,9 +96,9 @@ const ChartDrawing = (() => {
       for (const point of points.slice(1)) ctx.lineTo(...point);
     };
 
-    if (symbol.direction) {
-      ctx.lineWidth = symbol.width >= 4 ? 1.35 : 1.55;
-      const left = symbol.direction === "left";
+    if (definition.direction) {
+      ctx.lineWidth = definition.width >= 4 ? 1.35 : 1.55;
+      const left = definition.direction === "left";
       lines([[3, left ? 6 : 18], [6, left ? 6 : 18], [18, left ? 18 : 6], [21, left ? 18 : 6]]);
       lines([[3, left ? 18 : 6], [6, left ? 18 : 6], [9, left ? 15 : 9]]);
       lines([[15, left ? 9 : 15], [18, left ? 6 : 18], [21, left ? 6 : 18]]);
@@ -99,7 +133,7 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function symbolCanvas(id, width = 26, height = 24) {
+  function thumbnailCanvas(width, height) {
     const canvas = document.createElement("canvas");
     canvas.width = width * 2;
     canvas.height = height * 2;
@@ -108,7 +142,42 @@ const ChartDrawing = (() => {
     canvas.setAttribute("aria-hidden", "true");
     const ctx = canvas.getContext("2d");
     ctx.scale(2, 2);
-    drawSymbol(ctx, id, 1, 1, width - 2, height - 2);
+    return { canvas, ctx };
+  }
+
+  function drawPreview(ctx, definition, x, y, width, height) {
+    const ratio = ChartModel.widthOf(definition) / ChartModel.heightOf(definition);
+    const previewWidth = Math.min(width, height * ratio);
+    const previewHeight = Math.min(height, width / ratio);
+    drawSymbol(ctx, definition, x + (width - previewWidth) / 2, y + (height - previewHeight) / 2, previewWidth, previewHeight);
+  }
+
+  function symbolCanvas(definition, width = 26, height = 24) {
+    const { canvas, ctx } = thumbnailCanvas(width, height);
+    const draw = () => drawPreview(ctx, definition, 1, 1, width - 2, height - 2);
+    if (definition.image) imageEntry(definition.image).ready.then(draw);
+    else draw();
+    return canvas;
+  }
+
+  async function waitForImages(definitions) {
+    const loaded = await Promise.all(definitions.filter((definition) => definition.image)
+      .map((definition) => imageEntry(definition.image).ready));
+    return loaded.every(Boolean);
+  }
+
+  function blockCanvas(block, width = 54, height = 31) {
+    const { canvas, ctx } = thumbnailCanvas(width, height);
+    const { cells, definitions } = block;
+    const cellSize = Math.min((width - 4) / cells[0].length, (height - 4) / cells.length);
+    const x = (width - cells[0].length * cellSize) / 2;
+    const y = (height - cells.length * cellSize) / 2;
+    const draw = () => {
+      ctx.clearRect(0, 0, width, height);
+      drawCells(ctx, { cells, definitions }, { x, y, cell: cellSize });
+    };
+    draw();
+    waitForImages(ChartModel.legend({ cells, definitions })).then(draw);
     return canvas;
   }
 
@@ -151,15 +220,13 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function drawChart(ctx, chart, layout) {
-    const { cell, x, y } = layout;
-    const width = chart.cols * cell;
-    const height = chart.rows * cell;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, layout.width, layout.height);
+  function drawCells(ctx, chart, { x, y, cell }) {
+    const rows = chart.cells.length;
+    const cols = chart.cells[0].length;
+    const width = cols * cell;
+    const height = rows * cell;
     ctx.fillStyle = "#fdfcfe";
     ctx.fillRect(x, y, width, height);
-
     for (const [rowIndex, row] of chart.cells.entries()) {
       for (const [col, value] of row.entries()) {
         if (!value.color && value.symbol !== "no-stitch") continue;
@@ -168,15 +235,15 @@ const ChartDrawing = (() => {
       }
     }
 
-    ctx.lineWidth = 1;
+    ctx.lineWidth = Math.min(1, cell * .14);
     ctx.strokeStyle = "#dcd4e6";
     ctx.beginPath();
-    for (let col = 1; col < chart.cols; col++) {
+    for (let col = 1; col < cols; col++) {
       const position = x + col * cell + .5;
       ctx.moveTo(position, y);
       ctx.lineTo(position, y + height);
     }
-    for (let row = 1; row < chart.rows; row++) {
+    for (let row = 1; row < rows; row++) {
       const position = y + row * cell + .5;
       ctx.moveTo(x, position);
       ctx.lineTo(x + width, position);
@@ -187,14 +254,23 @@ const ChartDrawing = (() => {
 
     for (const [rowIndex, row] of chart.cells.entries()) {
       for (const [col, value] of row.entries()) {
-        if (!value.symbol || value.offset) continue;
-        const span = ChartModel.symbolWidth(value.symbol);
+        if (!value.symbol || value.offset || value.rowOffset) continue;
+        const definition = ChartModel.definitionFor(value.symbol, chart.definitions);
+        const span = ChartModel.widthOf(definition);
         const ink = contrast(value.color);
         const outlined = span > 1 && row.slice(col, col + span).some((part) => contrast(part.color) !== ink);
-        drawSymbol(ctx, value.symbol, x + col * cell, y + rowIndex * cell, cell * span, cell, ink, outlined);
+        drawSymbol(ctx, definition, x + col * cell, y + rowIndex * cell, cell * span, cell * ChartModel.heightOf(definition), ink, outlined, value);
       }
     }
+  }
 
+  function drawChart(ctx, chart, layout) {
+    const { cell, x, y } = layout;
+    const width = chart.cols * cell;
+    const height = chart.rows * cell;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, layout.width, layout.height);
+    drawCells(ctx, chart, layout);
     ctx.fillStyle = "#655b74";
     ctx.font = `500 ${Math.min(14, Math.max(9, Math.floor(cell * .52)))}px system-ui, sans-serif`;
     ctx.textAlign = "center";
@@ -228,13 +304,18 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function exportCanvas(chart) {
+  async function exportCanvas(chart) {
     const layout = metrics(chart, 34);
-    const symbols = ChartModel.legend(chart);
-    const hasRepeat = chart.showRepeat && chart.repeat;
-    const legendRows = symbols.length + Number(Boolean(hasRepeat));
+    const used = ChartModel.legend(chart);
+    if (!await waitForImages(used)) throw new Error("Не удалось загрузить одно из обозначений.");
+    const symbols = chart.showLegend ? used : [];
+    const hasRepeat = chart.showLegend && chart.showRepeat && chart.repeat;
+    const items = symbols.map((definition) => ({ definition, label: definition.label }));
+    if (hasRepeat) items.push({ label: "Раппорт" });
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(layout.width + 56, 390);
+    const columns = Math.max(1, Math.floor((canvas.width - 56) / 304));
+    const legendRows = Math.ceil(items.length / columns);
     canvas.height = layout.height + 90 + (legendRows ? 43 + legendRows * 28 : 0);
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "white";
@@ -254,20 +335,20 @@ const ChartDrawing = (() => {
     ctx.font = "700 17px system-ui, sans-serif";
     ctx.fillText("Условные обозначения", 28, top);
     ctx.font = "15px system-ui, sans-serif";
-    symbols.forEach((symbol, index) => {
-      const y = top + 27 + index * 28;
-      ctx.strokeStyle = "#dcd4e6";
-      ctx.strokeRect(28.5, y - 10.5, 28, 22);
-      drawSymbol(ctx, symbol.id, 29, y - 10, 27, 21);
-      ctx.fillText(symbol.label, 66, y);
-    });
-    if (hasRepeat) {
-      const y = top + 27 + symbols.length * 28;
-      ctx.fillStyle = "#613aaf";
-      ctx.fillText("Раппорт", 28, y);
+    const columnWidth = (canvas.width - 56) / columns;
+    for (const [index, { definition, label }] of items.entries()) {
+      const x = 28 + (index % columns) * columnWidth;
+      const y = top + 27 + Math.floor(index / columns) * 28;
+      ctx.fillStyle = definition ? "#282239" : "#613aaf";
+      if (definition) {
+        ctx.strokeStyle = "#dcd4e6";
+        ctx.strokeRect(x + .5, y - 10.5, 28, 22);
+        drawPreview(ctx, definition, x + 1, y - 10, 27, 21);
+      }
+      if (label) ctx.fillText(label, x + (definition ? 38 : 0), y, columnWidth - 46);
     }
     return canvas;
   }
 
-  return { icon, symbolCanvas, metrics, rowNumber, drawChart, highlight, exportCanvas };
+  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, drawChart, highlight, exportCanvas };
 })();

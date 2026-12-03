@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="model.js"></script>
-  <script defer src="drawing.js"></script>
-  <script defer src="editor.js"></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script defer src="model.js?v=2"></script>
+  <script defer src="drawing.js?v=2"></script>
+  <script defer src="editor.js?v=2"></script>
 </head>
 <body>
   <header class="app-header">
@@ -42,29 +42,39 @@
     </section>
 
     <div class="layout">
-      <aside class="panel library" aria-label="Палитра редактора">
-        <section class="panel-section">
-          <div class="section-heading"><span class="section-icon" data-icon="symbols"></span><h2>Обозначения</h2></div>
+      <aside class="panel library" id="library" aria-label="Палитра редактора">
+        <section class="panel-section symbol-section">
+          <div class="section-heading">
+            <span class="section-icon" data-icon="symbols"></span><h2>Обозначения</h2>
+            <div class="section-actions">
+              <button class="icon-button" id="toggle-colors" type="button" aria-pressed="true" title="Показывать панель цвета клетки" aria-label="Показывать панель цвета клетки" aria-controls="color-panel"><span data-icon="eye"></span></button>
+              <button class="icon-button" id="edit-symbols" type="button" aria-pressed="false" title="Удалять обозначения" aria-label="Удалять обозначения"><span data-icon="trash"></span></button>
+              <button class="icon-button add-item" id="add-symbol" type="button" title="Добавить обозначение" aria-label="Добавить обозначение"><span data-icon="plus"></span></button>
+            </div>
+          </div>
           <div class="segmented" role="group" aria-label="Группа обозначений" id="symbol-tabs">
             <button type="button" data-category="basic" aria-pressed="true">Основные</button>
             <button type="button" data-category="cables" aria-pressed="false">Косы</button>
+            <button type="button" data-category="mine" aria-pressed="false">Мои</button>
           </div>
-          <div id="symbol-palette" class="symbol-palette" aria-label="Символы петель"></div>
-          <div class="symbol-caption" id="symbol-caption"></div>
-        </section>
-        <section class="panel-section color-section">
-          <div class="section-heading"><span class="section-icon" data-icon="palette"></span><h2>Цвет клетки</h2></div>
-          <div class="swatches" id="colors" aria-label="Цвета"></div>
-          <div class="color-controls">
-            <label class="custom-color" title="Выбрать свой цвет">
-              <input id="custom-color" type="color" value="#bba7ea" aria-label="Свой цвет">
-              <span data-icon="plus"></span>
-            </label>
-            <span class="color-value" id="color-value">Без заливки</span>
-            <button class="icon-button" id="eyedropper" type="button" title="Пипетка (I)" aria-label="Пипетка" aria-pressed="false"><span data-icon="pipette"></span></button>
-          </div>
-          <div class="preferences">
+          <div id="symbol-palette" class="symbol-palette" aria-label="Символы и фрагменты"></div>
+          <div class="palette-footer">
+            <span class="symbol-caption" id="symbol-caption"></span>
             <label class="switch-label"><span>Наносить символ</span><input id="apply-symbol" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+          </div>
+        </section>
+        <section class="panel-section color-section" id="color-panel">
+          <div class="section-heading">
+            <span class="section-icon" data-icon="palette"></span><h2>Цвет клетки</h2>
+            <div class="section-actions">
+              <button class="icon-button" id="eyedropper" type="button" title="Добавить цвет клетки пипеткой (I)" aria-label="Пипетка" aria-pressed="false"><span data-icon="pipette"></span></button>
+              <button class="icon-button" id="edit-colors" type="button" aria-pressed="false" title="Удалять цвета" aria-label="Удалять цвета"><span data-icon="trash"></span></button>
+              <button class="icon-button add-item" id="add-color" type="button" title="Добавить цвет" aria-label="Добавить цвет"><span data-icon="plus"></span></button>
+            </div>
+          </div>
+          <div class="swatches" id="colors" aria-label="Цвета"></div>
+          <div class="palette-footer">
+            <span class="color-value" id="color-value">Без заливки</span>
             <label class="switch-label"><span>Наносить цвет</span><input id="apply-color" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
           </div>
         </section>
@@ -88,6 +98,16 @@
             <button class="icon-button" id="zoom-in" type="button" aria-label="Увеличить" title="Увеличить"><span data-icon="plus"></span></button>
           </div>
         </header>
+        <div class="selection-bar" id="selection-actions" hidden>
+          <button type="button" class="button primary" id="fill-selection"><span data-icon="fill"></span>Заполнить символом</button>
+          <button type="button" class="button secondary" id="save-block"><span data-icon="plus"></span>В «Мои»</button>
+          <button type="button" class="button secondary" id="copy" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span>Копировать</button>
+          <button type="button" class="button secondary" id="paste" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span>Вставить</button>
+          <button type="button" class="icon-button" id="mirror-horizontal" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
+          <button type="button" class="icon-button" id="mirror-vertical" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
+          <button type="button" class="icon-button" id="delete-selection" aria-label="Очистить выделение" title="Очистить выделенные клетки (Delete)"><span data-icon="trash"></span></button>
+          <button type="button" class="icon-button close-selection" id="cancel-selection" aria-label="Снять выделение" title="Снять выделение (Esc)"><span data-icon="close"></span></button>
+        </div>
         <div class="board-scroll" id="board-scroll">
           <div class="board-stage">
             <div class="chart-paper">
@@ -98,14 +118,6 @@
         <div class="workspace-footer">
           <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Выберите символ и проведите по клеткам.</span></div>
           <span id="cell-address"></span>
-        </div>
-        <div class="selection-bar" id="selection-actions" hidden>
-          <button type="button" class="button secondary" id="copy" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span>Копировать</button>
-          <button type="button" class="button secondary" id="paste" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span>Вставить</button>
-          <button type="button" class="icon-button" id="mirror-horizontal" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
-          <button type="button" class="icon-button" id="mirror-vertical" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
-          <button type="button" class="icon-button" id="delete-selection" aria-label="Очистить выделение" title="Очистить выделенные клетки (Delete)"><span data-icon="trash"></span></button>
-          <button type="button" class="icon-button close-selection" id="cancel-selection" aria-label="Снять выделение" title="Снять выделение (Esc)"><span data-icon="close"></span></button>
         </div>
       </section>
 
@@ -128,12 +140,40 @@
           </div>
         </section>
         <section class="panel-section legend-section">
-          <div class="section-heading"><span class="section-icon" data-icon="list"></span><h2>Легенда</h2></div>
+          <div class="section-heading">
+            <span class="section-icon" data-icon="list"></span><h2>Легенда</h2>
+            <label class="switch-label legend-toggle"><span>Показывать легенду</span><input id="legend-visible" type="checkbox" checked aria-controls="legend"><span class="switch" aria-hidden="true"></span></label>
+          </div>
           <ul id="legend" class="legend-list"></ul>
         </section>
       </aside>
     </div>
   </main>
+
+  <dialog id="color-dialog" aria-labelledby="color-title">
+    <form method="dialog" id="color-form">
+      <div class="dialog-heading"><h2 id="color-title">Добавить цвет</h2><button class="icon-button" type="button" data-close="color-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+      <div class="color-fields">
+        <label class="field">Цвет<input id="custom-color" name="picker" type="color" value="#bba7ea"></label>
+        <label class="field">HEX<input id="hex-color" name="hex" type="text" value="#bba7ea" pattern="#?[0-9a-fA-F]{6}" maxlength="7" spellcheck="false" required></label>
+      </div>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close="color-dialog">Отмена</button><button class="button primary" value="add">Добавить</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="symbol-dialog" aria-labelledby="symbol-title">
+    <form method="dialog" id="symbol-form">
+      <div class="dialog-heading"><h2 id="symbol-title">Добавить обозначение</h2><button class="icon-button" type="button" data-close="symbol-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+      <label class="field">Название (необязательно)<input name="label" type="text" maxlength="80"></label>
+      <label class="field">Изображение<input name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required></label>
+      <div class="dimension-fields">
+        <label>Ширина в клетках<input name="width" type="number" min="1" max="100" value="1" required></label>
+        <label>Высота в клетках<input name="height" type="number" min="1" max="100" value="1" required></label>
+      </div>
+      <p class="form-error" id="symbol-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close="symbol-dialog">Отмена</button><button class="button primary" id="confirm-symbol" value="add">Добавить</button></div>
+    </form>
+  </dialog>
 
   <dialog id="new-dialog" aria-labelledby="new-title">
     <form method="dialog" id="new-form">
@@ -165,7 +205,7 @@
 
   <dialog id="export-dialog" aria-labelledby="export-title">
     <div class="dialog-heading"><h2 id="export-title">Экспорт схемы</h2><button type="button" class="icon-button" data-close="export-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
-    <button class="export-option" id="download-png" type="button"><span class="export-icon" data-icon="image"></span><span><strong>Изображение PNG</strong><small>Сетка, нумерация и легенда для печати</small></span><span data-icon="download"></span></button>
+    <button class="export-option" id="download-png" type="button"><span class="export-icon" data-icon="image"></span><span><strong>Изображение PNG</strong><small id="png-description">Сетка, нумерация и легенда для печати</small></span><span data-icon="download"></span></button>
     <button class="export-option" id="download-json" type="button"><span class="export-icon" data-icon="file"></span><span><strong>Проект JSON</strong><small>Файл для продолжения работы в редакторе</small></span><span data-icon="download"></span></button>
     <p class="form-error" id="export-error" role="alert"></p>
   </dialog>
@@ -174,9 +214,9 @@
     <div class="dialog-heading"><h2 id="help-title">Как работать со схемой</h2><button type="button" class="icon-button" data-close="help-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
     <ol class="help-list">
       <li>Выберите обозначение или цвет и проведите по клеткам. Символ и цвет можно наносить вместе.</li>
-      <li>Инструментом «Выделение» отметьте участок, затем скопируйте его. В режиме вставки можно отразить фрагмент по горизонтали или вертикали.</li>
+      <li>Инструментом «Выделение» отметьте участок. Выберите символ и нажмите «Заполнить символом» или сохраните фрагмент в «Мои» для повторной вставки.</li>
       <li>Инструментом «Раппорт» проведите от одного угла повтора до другого.</li>
-      <li>Экспортируйте PNG для печати или JSON для переноса проекта. Последняя схема автоматически сохраняется в браузере.</li>
+      <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>
     <p class="dialog-note">С клавиатуры: стрелки перемещают курсор по схеме, пробел наносит символ, цвет или применяет выбранный инструмент.</p>
   </dialog>

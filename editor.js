@@ -5,7 +5,8 @@
   const D = ChartDrawing;
   const byId = (id) => document.getElementById(id);
   const storageKey = "petlya.chart.v1";
-  const colors = [
+  const libraryKey = "petlya.library.v1";
+  const defaultColors = [
     [null, "Без заливки"], ["#eae1fa", "Лавандовый"], ["#c7b3ed", "Сиреневый"], ["#7752bd", "Фиолетовый"], ["#36274f", "Чернильный"],
     ["#f1c9d9", "Розовый"], ["#edb19b", "Персиковый"], ["#f5dca1", "Медовый"], ["#c4dfcc", "Шалфейный"], ["#afcfe8", "Голубой"],
   ];
@@ -15,7 +16,7 @@
     select: "Проведите от одного угла участка до другого.",
     repeat: "Проведите от одного угла раппорта до другого.",
     pan: "Перетащите схему, чтобы увидеть другие клетки.",
-    sample: "Нажмите на клетку, чтобы взять её цвет.",
+    sample: "Нажмите на клетку, чтобы добавить её цвет в палитру.",
     paste: "Укажите левую верхнюю клетку для вставки.",
   };
   const canvas = byId("chart");
@@ -26,10 +27,16 @@
   const projectName = byId("project-name");
   const undo = [];
   const redo = [];
+  const library = readLibrary();
   let chart = readSaved();
+  let chartSaved = true;
+  let librarySaved = true;
   let mode = "brush";
   let category = "basic";
-  let symbol = "knit";
+  let symbol = visibleSymbols()[0]?.id ?? "";
+  let editingSymbols = false;
+  let editingColors = false;
+  let activeBlock = null;
   let color = null;
   let applySymbol = true;
   let applyColor = false;
@@ -59,16 +66,50 @@
     return M.sampleChart();
   }
 
-  function save() {
-    const status = byId("save-status");
+  function readLibrary() {
+    const defaults = { colors: defaultColors, symbols: [], blocks: [], hiddenSymbols: [], showColors: true };
     try {
-      localStorage.setItem(storageKey, JSON.stringify(chart));
-      status.removeAttribute("data-error");
-      byId("save-message").textContent = "Сохранено на устройстве";
+      const data = JSON.parse(localStorage.getItem(libraryKey));
+      if (!data) return defaults;
+      const colors = Array.isArray(data.colors)
+        ? [[null, "Без заливки"], ...data.colors.filter(([value]) => M.validColor(value))]
+        : defaultColors;
+      const symbols = Array.isArray(data.symbols) ? data.symbols.map(M.readDefinition).filter(Boolean) : [];
+      const blocks = Array.isArray(data.blocks) ? data.blocks.flatMap((item) => {
+        const block = M.loadBlock(item);
+        return block && typeof item.id === "string" ? [{ ...block, id: item.id }] : [];
+      }) : [];
+      return { colors, symbols, blocks, hiddenSymbols: Array.isArray(data.hiddenSymbols) ? data.hiddenSymbols : [], showColors: data.showColors !== false };
     } catch {
-      status.setAttribute("data-error", "");
-      byId("save-message").textContent = "Сохраните проект в JSON";
+      return defaults;
     }
+  }
+
+  function updateSaveStatus() {
+    const saved = chartSaved && librarySaved;
+    byId("save-status").toggleAttribute("data-error", !saved);
+    byId("save-message").textContent = saved ? "Сохранено на устройстве" : "Хранилище браузера недоступно";
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(M.serializeChart(chart)));
+      chartSaved = true;
+    } catch {
+      chartSaved = false;
+    }
+    updateSaveStatus();
+  }
+
+  function saveLibrary() {
+    try {
+      localStorage.setItem(libraryKey, JSON.stringify({ ...library, blocks: library.blocks.map(M.serializeBlock) }));
+      librarySaved = true;
+    } catch {
+      librarySaved = false;
+      notify("Браузер не смог сохранить библиотеку. Проверьте доступное место.");
+    }
+    updateSaveStatus();
   }
 
   function notify(message) {
@@ -91,44 +132,87 @@
     measure.remove();
   }
 
+  function visibleSymbols() {
+    return [...M.symbolList.filter((item) => !library.hiddenSymbols.includes(item.id)), ...library.symbols];
+  }
+
+  function activeSymbol() {
+    return visibleSymbols().find(({ id }) => id === symbol);
+  }
+
+  function symbolLabel(item) {
+    const width = M.widthOf(item);
+    const height = M.heightOf(item);
+    return item.label || (width > 1 || height > 1 ? `Обозначение ${width} × ${height}` : "Обозначение");
+  }
+
+  function blockLabel(block) {
+    return `Фрагмент ${block.cells[0].length} × ${block.cells.length}`;
+  }
+
+  function paletteTile(item, isBlock = false) {
+    const button = document.createElement("button");
+    button.className = "symbol-button";
+    button.type = "button";
+    if (isBlock) button.dataset.block = item.id;
+    else button.dataset.symbol = item.id;
+    const baseLabel = isBlock ? blockLabel(item) : symbolLabel(item);
+    const label = editingSymbols ? `Удалить: ${baseLabel}` : baseLabel;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.toggleAttribute("data-removing", editingSymbols);
+    button.append(isBlock ? D.blockCanvas(item) : D.symbolCanvas(item, 28, 28));
+    return button;
+  }
+
   function renderSymbols() {
     const palette = byId("symbol-palette");
-    palette.dataset.category = category;
-    const choices = M.symbolList.filter((item) => Boolean(item.width) === (category === "cables"));
-    palette.replaceChildren(...choices.map((item) => {
-      const button = document.createElement("button");
-      button.className = "symbol-button";
-      button.type = "button";
-      button.dataset.symbol = item.id;
-      button.title = item.label;
-      button.setAttribute("aria-label", item.label);
-      button.append(D.symbolCanvas(item.id, item.width ? 46 : 27, 25));
-      return button;
-    }));
+    palette.toggleAttribute("data-editing", editingSymbols);
+    const choices = visibleSymbols().filter((item) => item.category === category);
+    const buttons = choices.map((item) => paletteTile(item));
+    if (category === "mine") buttons.push(...library.blocks.map((item) => paletteTile(item, true)));
+    if (!buttons.length) {
+      const empty = document.createElement("span");
+      empty.className = "empty-palette";
+      empty.textContent = category === "mine" ? "Добавьте изображение или сохраните выделенный участок." : "Добавьте обозначение.";
+      buttons.push(empty);
+    }
+    palette.replaceChildren(...buttons);
     for (const tab of byId("symbol-tabs").children) {
       tab.setAttribute("aria-pressed", String(tab.dataset.category === category));
     }
+    byId("edit-symbols").setAttribute("aria-pressed", String(editingSymbols));
     updateSymbolCaption();
   }
 
   function updateSymbolCaption() {
-    for (const button of byId("symbol-palette").children) {
-      button.setAttribute("aria-pressed", String(button.dataset.symbol === symbol));
+    for (const button of byId("symbol-palette").querySelectorAll("button")) {
+      const pressed = button.dataset.symbol ? button.dataset.symbol === symbol && mode !== "paste"
+        : button.dataset.block === activeBlock && mode === "paste";
+      button.setAttribute("aria-pressed", String(pressed));
     }
-    byId("symbol-caption").textContent = M.symbols[symbol].label;
+    const active = activeSymbol();
+    byId("symbol-caption").textContent = editingSymbols ? "Нажмите на элемент, чтобы удалить его из палитры."
+      : mode === "paste" && block ? blockLabel(block)
+      : active?.category === category ? active.label : "";
   }
 
   function renderColors() {
-    byId("colors").replaceChildren(...colors.map(([value, label]) => {
+    const palette = byId("colors");
+    palette.toggleAttribute("data-editing", editingColors);
+    palette.replaceChildren(...library.colors.map(([value, label]) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = value ? "swatch" : "swatch clear";
       button.dataset.color = value ?? "";
-      button.title = label;
-      button.setAttribute("aria-label", label);
+      button.title = editingColors && value ? `Удалить цвет ${label}` : label;
+      button.setAttribute("aria-label", button.title);
+      button.disabled = editingColors && !value;
+      button.toggleAttribute("data-removing", editingColors && Boolean(value));
       if (value) button.style.setProperty("--swatch", value);
       return button;
     }));
+    byId("edit-colors").setAttribute("aria-pressed", String(editingColors));
     updateColor();
   }
 
@@ -136,18 +220,31 @@
     for (const button of byId("colors").children) {
       button.setAttribute("aria-pressed", String((button.dataset.color || null) === color));
     }
-    const predefined = colors.find(([value]) => value === color);
-    const custom = byId("custom-color").parentElement;
-    custom.toggleAttribute("data-active", !predefined);
-    custom.style.setProperty("--custom", !predefined ? color : "#f8f5fc");
-    if (color) byId("custom-color").value = color;
-    byId("color-value").textContent = predefined?.[1] ?? color.toUpperCase();
+    const selected = library.colors.find(([value]) => value === color);
+    byId("color-value").textContent = editingColors ? "Выберите цвет для удаления." : selected?.[1] ?? color?.toUpperCase() ?? "Без заливки";
+  }
+
+  function showColorPanel() {
+    const toggle = byId("toggle-colors");
+    const label = library.showColors ? "Скрыть панель «Цвет клетки»" : "Показать панель «Цвет клетки»";
+    toggle.setAttribute("aria-pressed", String(library.showColors));
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    toggle.firstElementChild.innerHTML = D.icon(library.showColors ? "eye" : "eye-off");
+    byId("color-panel").hidden = !library.showColors;
+    byId("library").toggleAttribute("data-colors-hidden", !library.showColors);
   }
 
   function renderLegend() {
-    const items = M.legend(chart).map((symbol) => {
+    const legend = byId("legend");
+    legend.hidden = !chart.showLegend;
+    byId("legend-visible").checked = chart.showLegend;
+    byId("png-description").textContent = chart.showLegend ? "Сетка, нумерация и легенда для печати" : "Сетка и нумерация для печати";
+    if (!chart.showLegend) return;
+    const items = M.legend(chart).map((definition) => {
       const li = document.createElement("li");
-      li.append(D.symbolCanvas(symbol.id, 26, 24), symbol.label);
+      if (!definition.label) li.setAttribute("aria-label", symbolLabel(definition));
+      li.append(D.symbolCanvas(definition, 26, 24), definition.label);
       return li;
     });
     if (chart.showRepeat && chart.repeat) {
@@ -164,7 +261,7 @@
       empty.textContent = "Здесь появятся обозначения из схемы.";
       items.push(empty);
     }
-    byId("legend").replaceChildren(...items);
+    legend.replaceChildren(...items);
   }
 
   function updateTools() {
@@ -179,7 +276,18 @@
     byId("zoom-reset").textContent = `${zoom}%`;
     byId("zoom-out").disabled = zoom <= 40;
     byId("zoom-in").disabled = zoom >= 200;
+    const selecting = mode === "select";
+    byId("copy").hidden = !selecting;
     byId("copy").disabled = !selection;
+    byId("fill-selection").hidden = !selecting;
+    byId("delete-selection").hidden = !selecting;
+    byId("paste").hidden = !selecting || !block;
+    byId("save-block").hidden = !selecting && Boolean(activeBlock);
+    byId("mirror-horizontal").hidden = mode !== "paste";
+    byId("mirror-vertical").hidden = mode !== "paste";
+    const definition = activeSymbol();
+    byId("fill-selection").disabled = !selection || !definition;
+    byId("save-block").disabled = !selection && (!block || Boolean(activeBlock));
     byId("paste").disabled = !block || mode === "paste";
     byId("delete-selection").disabled = !selection;
     byId("mirror-horizontal").disabled = !block;
@@ -188,8 +296,9 @@
     byId("mirror-vertical").setAttribute("aria-pressed", String(mirrorY));
     byId("selection-actions").hidden = mode !== "select" && mode !== "paste";
     canvas.dataset.mode = mode;
-    const cable = mode === "brush" && applySymbol && M.symbolWidth(symbol) > 1;
-    byId("tool-message").textContent = cable ? "Нажмите на левую клетку, чтобы поставить косу." : hints[mode];
+    const stamp = mode === "brush" && applySymbol && (M.widthOf(definition) > 1 || M.heightOf(definition) > 1);
+    byId("tool-message").textContent = stamp ? "Укажите левую верхнюю клетку для обозначения." : hints[mode];
+    updateSymbolCaption();
   }
 
   function syncDocument(resetInputs = true) {
@@ -219,7 +328,7 @@
   function draw() {
     frame = 0;
     if (baseDirty) {
-      const baseSize = Math.max(13, Math.min(24, Math.floor((scroller.clientWidth - 84) / 18)));
+      const baseSize = Math.max(13, Math.min(30, Math.floor((scroller.clientWidth - 88) / Math.max(18, Math.min(chart.cols, 28)))));
       layout = D.metrics(chart, Math.max(6, Math.round(baseSize * zoom / 100)));
       scale = Math.min(devicePixelRatio || 1, 4096 / Math.max(layout.width, layout.height),
         Math.sqrt(12000000 / (layout.width * layout.height)));
@@ -244,8 +353,9 @@
     }
     const point = hover ?? (keyboard && document.activeElement === canvas ? cursor : null);
     if (point && mode !== "pan" && !gesture) {
-      const cols = mode === "paste" && block ? block[0].length : mode === "brush" && applySymbol ? M.symbolWidth(symbol) : 1;
-      const rows = mode === "paste" && block ? block.length : 1;
+      const definition = mode === "brush" && applySymbol ? activeSymbol() : null;
+      const cols = mode === "paste" && block ? block.cells[0].length : M.widthOf(definition);
+      const rows = mode === "paste" && block ? block.cells.length : M.heightOf(definition);
       const valid = point.col + cols <= chart.cols && point.row + rows <= chart.rows;
       D.highlight(ctx, layout, {
         top: point.row, bottom: Math.min(chart.rows - 1, point.row + rows - 1),
@@ -296,7 +406,30 @@
     color = value;
     applyColor = true;
     updateColor();
-    setMode("brush");
+    if (mode === "select") updateTools();
+    else setMode("brush");
+  }
+
+  function addColor(value) {
+    const known = defaultColors.find(([key]) => key === value);
+    const added = value && !library.colors.some(([key]) => key === value);
+    if (added) library.colors = [...library.colors, known ?? [value, value.toUpperCase()]];
+    editingColors = false;
+    setColor(value);
+    if (added) saveLibrary();
+    renderColors();
+  }
+
+  function removeColor(value) {
+    if (!value) return;
+    library.colors = library.colors.filter(([key]) => key !== value);
+    if (color === value) {
+      color = null;
+      applyColor = false;
+    }
+    renderColors();
+    saveLibrary();
+    updateTools();
   }
 
   function setZoom(next) {
@@ -332,13 +465,42 @@
     commit(previous);
   }
 
-  function copySelection() {
-    if (!selection) return;
-    block = M.copyBlock(chart, selection);
+  function useBlock(next, id = null) {
+    block = next;
+    activeBlock = id;
     mirrorX = false;
     mirrorY = false;
     setMode("paste");
-    notify(`Скопировано: ${block[0].length} × ${block.length}`);
+  }
+
+  function copySelection() {
+    if (!selection) return;
+    useBlock(M.copyBlock(chart, selection));
+    notify(`Скопировано: ${block.cells[0].length} × ${block.cells.length}`);
+  }
+
+  function saveBlock() {
+    const source = selection ? M.copyBlock(chart, selection) : block;
+    if (!source) return;
+    const saved = { ...source, id: crypto.randomUUID() };
+    library.blocks = [...library.blocks, saved];
+    category = "mine";
+    editingSymbols = false;
+    useBlock(saved, saved.id);
+    renderSymbols();
+    notify("Фрагмент добавлен в «Мои».");
+    saveLibrary();
+  }
+
+  function fillSelection() {
+    const definition = activeSymbol();
+    if (!selection || !definition) return;
+    if (M.widthOf(definition) > selection.right - selection.left + 1 || M.heightOf(definition) > selection.bottom - selection.top + 1) {
+      notify("Выбранное обозначение не помещается в выделенный участок.");
+      return;
+    }
+    const previous = M.cloneChart(chart);
+    if (M.fillSymbol(chart, selection, definition)) commit(previous);
   }
 
   function eraseSelection() {
@@ -348,7 +510,7 @@
   }
 
   function brushAt(point) {
-    if (M.paint(chart, point, mode, symbol, color, applySymbol, applyColor)) {
+    if (M.paint(chart, point, mode, activeSymbol(), color, applySymbol, applyColor)) {
       gesture.changed = true;
       invalidate();
     }
@@ -382,7 +544,7 @@
       gesture = { type: "pan", pointer: event.pointerId, x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop };
       canvas.setAttribute("data-panning", "");
     } else if (mode === "sample") {
-      setColor(chart.cells[point.row][point.col].color);
+      addColor(chart.cells[point.row][point.col].color);
     } else if (mode === "paste") {
       pasteAt(point);
     } else if (mode === "select" || mode === "repeat") {
@@ -412,7 +574,8 @@
     hover = point;
     if (point) {
       cursor = point;
-      if (gesture?.type === "stroke" && (mode === "erase" || !applySymbol || M.symbolWidth(symbol) === 1)) {
+      const definition = applySymbol ? activeSymbol() : null;
+      if (gesture?.type === "stroke" && (mode === "erase" || (M.widthOf(definition) === 1 && M.heightOf(definition) === 1))) {
         brushLine(gesture.last, point);
         gesture.last = point;
       }
@@ -475,10 +638,10 @@
     } else if (mode === "paste") {
       pasteAt(cursor);
     } else if (mode === "sample") {
-      setColor(chart.cells[cursor.row][cursor.col].color);
+      addColor(chart.cells[cursor.row][cursor.col].color);
     } else if (mode !== "pan") {
       const previous = M.cloneChart(chart);
-      if (M.paint(chart, cursor, mode, symbol, color, applySymbol, applyColor)) commit(previous);
+      if (M.paint(chart, cursor, mode, activeSymbol(), color, applySymbol, applyColor)) commit(previous);
     }
     requestPaint();
   }
@@ -539,19 +702,145 @@
     category = button.dataset.category;
     renderSymbols();
   });
+  byId("edit-symbols").addEventListener("click", () => { editingSymbols = !editingSymbols; renderSymbols(); });
   byId("symbol-palette").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-symbol]");
+    const button = event.target.closest("[data-symbol], [data-block]");
     if (!button) return;
-    symbol = button.dataset.symbol;
+    const { symbol: id, block: fragment } = button.dataset;
+    if (editingSymbols) {
+      if (fragment) {
+        library.blocks = library.blocks.filter((item) => item.id !== fragment);
+        if (activeBlock === fragment) {
+          activeBlock = null;
+          block = null;
+          setMode("brush");
+        }
+      } else {
+        library.symbols = library.symbols.filter((item) => item.id !== id);
+        if (M.symbolList.some((item) => item.id === id)) library.hiddenSymbols = [...library.hiddenSymbols, id];
+        if (symbol === id) {
+          symbol = visibleSymbols().find((item) => item.category === category)?.id ?? "";
+        }
+      }
+      saveLibrary();
+      renderSymbols();
+      updateTools();
+      requestPaint();
+      return;
+    }
+    if (fragment) {
+      useBlock(library.blocks.find((item) => item.id === fragment), fragment);
+      return;
+    }
+    symbol = id;
     applySymbol = true;
-    updateSymbolCaption();
-    setMode("brush");
+    if (mode === "select") {
+      updateTools();
+      requestPaint();
+    } else {
+      setMode("brush");
+    }
+  });
+
+  let addingCategory;
+  let symbolDialogRevision = 0;
+  byId("add-symbol").addEventListener("click", () => {
+    addingCategory = category;
+    symbolDialogRevision++;
+    byId("symbol-form").reset();
+    byId("symbol-error").textContent = "";
+    byId("symbol-dialog").showModal();
+  });
+  async function prepareImage(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const scale = Math.min(1, 192 / Math.max(image.naturalWidth, image.naturalHeight));
+      const bitmap = document.createElement("canvas");
+      bitmap.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      bitmap.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      bitmap.getContext("2d").drawImage(image, 0, 0, bitmap.width, bitmap.height);
+      return bitmap.toDataURL("image/png");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  byId("symbol-form").addEventListener("submit", async (event) => {
+    if (event.submitter?.value === "cancel") return;
+    event.preventDefault();
+    const submit = byId("confirm-symbol");
+    const dialog = byId("symbol-dialog");
+    const error = byId("symbol-error");
+    const data = new FormData(event.target);
+    const destination = addingCategory;
+    const revision = symbolDialogRevision;
+    submit.disabled = true;
+    error.textContent = "";
+    try {
+      const file = data.get("image");
+      if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) throw new Error();
+      const item = M.readDefinition({
+        id: `user-${crypto.randomUUID()}`, category: destination, label: data.get("label"),
+        width: Number(data.get("width")), height: Number(data.get("height")), image: await prepareImage(file),
+      });
+      if (!item) throw new Error();
+      if (!dialog.open || revision !== symbolDialogRevision) return;
+      library.symbols = [...library.symbols, item];
+      symbol = item.id;
+      category = destination;
+      applySymbol = true;
+      editingSymbols = false;
+      if (mode !== "select") setMode("brush");
+      saveLibrary();
+      renderSymbols();
+      updateTools();
+      requestPaint();
+      dialog.close();
+    } catch {
+      if (revision === symbolDialogRevision) error.textContent = "Выберите изображение PNG, JPEG, WebP или GIF.";
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  byId("toggle-colors").addEventListener("click", () => {
+    library.showColors = !library.showColors;
+    showColorPanel();
+    saveLibrary();
+    if (!library.showColors && mode === "sample") setMode("brush");
   });
   byId("colors").addEventListener("click", (event) => {
     const button = event.target.closest("[data-color]");
-    if (button) setColor(button.dataset.color || null);
+    if (!button) return;
+    if (editingColors) removeColor(button.dataset.color);
+    else setColor(button.dataset.color || null);
   });
-  byId("custom-color").addEventListener("input", (event) => setColor(event.target.value));
+  byId("edit-colors").addEventListener("click", () => { editingColors = !editingColors; renderColors(); });
+  const colorPicker = byId("custom-color");
+  const colorHex = byId("hex-color");
+  function inputColor(value) {
+    const hex = value.startsWith("#") ? value : `#${value}`;
+    return M.validColor(hex) ? hex.toLowerCase() : null;
+  }
+  byId("add-color").addEventListener("click", () => {
+    colorPicker.value = color ?? "#bba7ea";
+    colorHex.value = colorPicker.value;
+    byId("color-dialog").showModal();
+  });
+  colorPicker.addEventListener("input", () => { colorHex.value = colorPicker.value; });
+  colorHex.addEventListener("input", () => {
+    const value = inputColor(colorHex.value);
+    if (value) colorPicker.value = value;
+  });
+  byId("color-form").addEventListener("submit", (event) => {
+    if (event.submitter?.value === "cancel") return;
+    event.preventDefault();
+    const value = inputColor(colorHex.value);
+    if (!value) return;
+    addColor(value);
+    byId("color-dialog").close();
+  });
   byId("eyedropper").addEventListener("click", () => setMode(mode === "sample" ? "brush" : "sample"));
   byId("apply-symbol").addEventListener("change", (event) => { applySymbol = event.target.checked; updateTools(); requestPaint(); });
   byId("apply-color").addEventListener("change", (event) => { applyColor = event.target.checked; updateTools(); requestPaint(); });
@@ -560,6 +849,8 @@
   byId("zoom-reset").addEventListener("click", () => setZoom(100));
   byId("undo").addEventListener("click", () => moveThroughHistory(undo, redo));
   byId("redo").addEventListener("click", () => moveThroughHistory(redo, undo));
+  byId("fill-selection").addEventListener("click", fillSelection);
+  byId("save-block").addEventListener("click", saveBlock);
   byId("copy").addEventListener("click", copySelection);
   byId("paste").addEventListener("click", () => setMode("paste"));
   byId("delete-selection").addEventListener("click", eraseSelection);
@@ -607,7 +898,7 @@
     if (Object.values(deltas).some(Boolean)) replaceChart(resized);
     byId("edge-dialog").close();
   });
-  for (const [id, prop] of [["odd-rows", "oddRows"], ["repeat-visible", "showRepeat"]]) {
+  for (const [id, prop] of [["odd-rows", "oddRows"], ["repeat-visible", "showRepeat"], ["legend-visible", "showLegend"]]) {
     byId(id).addEventListener("change", (event) => {
       const previous = M.cloneChart(chart);
       chart[prop] = event.target.checked;
@@ -631,7 +922,7 @@
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > 2000000) { notify("Файл проекта слишком большой."); return; }
+    if (file.size > 12000000) { notify("Файл проекта слишком большой."); return; }
     let data;
     try {
       data = JSON.parse(await file.text());
@@ -640,7 +931,15 @@
       return;
     }
     try {
-      replaceChart(M.loadChart(data));
+      const imported = M.loadChart(data);
+      const newSymbols = Object.values(imported.definitions)
+        .filter(({ id }) => !library.symbols.some((item) => item.id === id));
+      if (newSymbols.length) {
+        library.symbols = [...library.symbols, ...newSymbols];
+        saveLibrary();
+        renderSymbols();
+      }
+      replaceChart(imported);
       setZoom(100);
       notify("Схема открыта.");
     } catch (error) {
@@ -666,15 +965,27 @@
     byId("export-dialog").showModal();
   });
   byId("download-json").addEventListener("click", () => {
-    download(new Blob([JSON.stringify(chart, null, 2)], { type: "application/json" }), "json");
+    download(new Blob([JSON.stringify(M.serializeChart(chart))], { type: "application/json" }), "json");
   });
-  byId("download-png").addEventListener("click", () => {
-    D.exportCanvas(chart).toBlob((blob) => {
-      if (blob) download(blob, "png");
-      else byId("export-error").textContent = "Не удалось создать PNG. Попробуйте ещё раз.";
-    }, "image/png");
+  byId("download-png").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const error = byId("export-error");
+    button.disabled = true;
+    error.textContent = "";
+    try {
+      const image = await D.exportCanvas(M.cloneChart(chart));
+      const blob = await new Promise((resolve) => image.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("Не удалось создать PNG. Попробуйте ещё раз.");
+      download(blob, "png");
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      button.disabled = false;
+    }
   });
 
+  D.watchImages(invalidate);
+  showColorPanel();
   renderSymbols();
   renderColors();
   syncDocument();

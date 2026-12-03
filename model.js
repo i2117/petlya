@@ -2,7 +2,7 @@
 
 const ChartModel = (() => {
   const maxSize = 100;
-  const symbolList = [
+  const basicSymbols = [
     { id: "knit", label: "Лицевая петля" },
     { id: "purl", label: "Изнаночная петля" },
     { id: "yarn-over", label: "Накид" },
@@ -15,22 +15,72 @@ const ChartModel = (() => {
     { id: "twisted", label: "Скрещённая лицевая" },
     { id: "no-stitch", label: "Нет петли" },
     { id: "edge", label: "Кромочная петля" },
-    ...[2, 4, 6].flatMap((width) => [
-      { id: `cable-${width}-left`, label: `Коса ${width / 2} × ${width / 2} влево`, width, mirror: `cable-${width}-right`, direction: "left" },
-      { id: `cable-${width}-right`, label: `Коса ${width / 2} × ${width / 2} вправо`, width, mirror: `cable-${width}-left`, direction: "right" },
-    ]),
-  ];
-  const symbols = Object.fromEntries(symbolList.map((symbol) => [symbol.id, symbol]));
+  ].map((symbol) => ({ ...symbol, category: "basic" }));
+
+  // The retired cable symbols remain available to projects that already use them.
+  const legacyCables = [2, 4, 6].flatMap((width) => [
+    { id: `cable-${width}-left`, label: `Коса ${width / 2} × ${width / 2} влево`, width, mirror: `cable-${width}-right`, direction: "left" },
+    { id: `cable-${width}-right`, label: `Коса ${width / 2} × ${width / 2} вправо`, width, mirror: `cable-${width}-left`, direction: "right" },
+  ]);
+  const attachedCables = Array.from({ length: 12 }, (_, index) => ({
+    id: `cable-image-${index + 1}`,
+    label: "",
+    category: "cables",
+    image: `stitches/cable-${String(index + 1).padStart(2, "0")}.png`,
+  }));
+  const symbolList = [...basicSymbols, ...attachedCables];
+  const builtins = Object.fromEntries([...symbolList, ...legacyCables].map((symbol) => [symbol.id, symbol]));
+  const categories = ["basic", "cables", "mine"];
+  const imagePattern = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+  const idPattern = /^user-[a-f0-9-]{36}$/;
   const colorPattern = /^#[0-9a-f]{6}$/i;
   const blank = Object.freeze({ symbol: "", color: null, offset: 0 });
   const validSize = (value) => Number.isInteger(value) && value >= 1 && value <= maxSize;
-  const symbolWidth = (id) => symbols[id]?.width ?? 1;
+  const validColor = (value) => typeof value === "string" && colorPattern.test(value);
+  const widthOf = (definition) => definition?.width ?? 1;
+  const heightOf = (definition) => definition?.height ?? 1;
+
+  function definitionFor(id, definitions) {
+    if (Object.hasOwn(builtins, id)) return builtins[id];
+    return definitions && Object.hasOwn(definitions, id) ? definitions[id] : undefined;
+  }
+
+  function readDefinition(data) {
+    if (typeof data?.id !== "string" || !idPattern.test(data.id)
+      || !categories.includes(data.category) || !validSize(data.width) || !validSize(data.height)
+      || typeof data.image !== "string" || data.image.length > 260000 || !imagePattern.test(data.image)) return null;
+    return {
+      id: data.id, label: typeof data.label === "string" ? data.label.trim().slice(0, 80) : "",
+      category: data.category, width: data.width, height: data.height, image: data.image,
+    };
+  }
+
+  function readDefinitions(data) {
+    const definitions = {};
+    if (Array.isArray(data)) {
+      for (const item of data) {
+        const definition = readDefinition(item);
+        if (definition) definitions[definition.id] = definition;
+      }
+    }
+    return definitions;
+  }
+
+  function usedDefinitions(cells, definitions) {
+    const result = {};
+    for (const row of cells) {
+      for (const { symbol } of row) {
+        if (Object.hasOwn(definitions, symbol)) result[symbol] = definitions[symbol];
+      }
+    }
+    return result;
+  }
 
   function newChart(title, rows, cols) {
     return {
       app: "petlya", version: 1,
       title: title.trim().slice(0, 80) || "Новая схема",
-      rows, cols, oddRows: false, showRepeat: false, repeat: null,
+      rows, cols, oddRows: false, showRepeat: false, showLegend: true, repeat: null, definitions: {},
       cells: Array.from({ length: rows }, () => Array(cols).fill(blank)),
     };
   }
@@ -43,10 +93,10 @@ const ChartModel = (() => {
 
     const shades = ["#eae1fa", "#ded0f8", "#c7b3ed", "#ded0f8"];
     for (let row = 0; row < chart.rows; row++) {
-      placeSymbol(chart, row, 0, "edge");
-      placeSymbol(chart, row, 17, "edge");
+      placeSymbol(chart, row, 0, builtins.edge);
+      placeSymbol(chart, row, 17, builtins.edge);
       if (row === 0 || row === 13) {
-        for (let col = 1; col < 17; col++) placeSymbol(chart, row, col, col % 2 ? "purl" : "knit");
+        for (let col = 1; col < 17; col++) placeSymbol(chart, row, col, col % 2 ? builtins.purl : builtins.knit);
       }
     }
     for (const center of [5, 12]) {
@@ -57,56 +107,101 @@ const ChartModel = (() => {
           const color = shades[Math.min(3, Math.abs(center - col))];
           chart.cells[row][col] = { ...blank, color };
         }
-        placeSymbol(chart, row, center - spread, "yarn-over");
-        placeSymbol(chart, row, center + spread, "yarn-over");
+        placeSymbol(chart, row, center - spread, builtins["yarn-over"]);
+        placeSymbol(chart, row, center + spread, builtins["yarn-over"]);
         if (spread === 1) {
-          placeSymbol(chart, row, center, "centered");
+          placeSymbol(chart, row, center, builtins["centered"]);
         } else {
-          placeSymbol(chart, row, center - spread + 1, row < 7 ? "k2tog" : "ssk");
-          placeSymbol(chart, row, center + spread - 1, row < 7 ? "ssk" : "k2tog");
-          if (spread === 3) placeSymbol(chart, row, center, "purl");
+          placeSymbol(chart, row, center - spread + 1, row < 7 ? builtins.k2tog : builtins.ssk);
+          placeSymbol(chart, row, center + spread - 1, row < 7 ? builtins.ssk : builtins.k2tog);
+          if (spread === 3) placeSymbol(chart, row, center, builtins["purl"]);
         }
       }
     }
     return chart;
   }
 
-  function normalizeCells(cells) {
-    for (const row of cells) {
-      for (let col = 0; col < row.length; col++) {
-        const { symbol, offset } = row[col];
-        if (!symbol) continue;
-        const width = symbolWidth(symbol);
-        const start = col - offset;
-        const complete = start >= 0 && start + width <= row.length
-          && Array.from({ length: width }, (_, i) => row[start + i].symbol === symbol && row[start + i].offset === i).every(Boolean);
-        if (!complete) row[col] = { ...row[col], symbol: "", offset: 0 };
+  function withoutSymbol(cell) {
+    return cell.color === null ? blank : { ...blank, color: cell.color };
+  }
+
+  function normalizeCells(cells, definitions) {
+    const rows = cells.length;
+    const cols = cells[0].length;
+    const anchors = new Set();
+    for (const [row, cellsInRow] of cells.entries()) {
+      for (const [col, cell] of cellsInRow.entries()) {
+        if (!cell.symbol || cell.offset || cell.rowOffset) continue;
+        const definition = definitionFor(cell.symbol, definitions);
+        const width = widthOf(definition);
+        const height = heightOf(definition);
+        if (!definition || col + width > cols || row + height > rows) continue;
+        let complete = true;
+        for (let dy = 0; dy < height && complete; dy++) {
+          for (let dx = 0; dx < width && complete; dx++) {
+            const part = cells[row + dy][col + dx];
+            complete = part.symbol === cell.symbol && part.offset === dx && (part.rowOffset ?? 0) === dy
+              && Boolean(part.flipX) === Boolean(cell.flipX) && Boolean(part.flipY) === Boolean(cell.flipY);
+          }
+        }
+        if (complete) anchors.add(row * cols + col);
+      }
+    }
+    for (const [row, cellsInRow] of cells.entries()) {
+      for (const [col, cell] of cellsInRow.entries()) {
+        if (!cell.symbol) continue;
+        const y = row - (cell.rowOffset ?? 0);
+        const x = col - cell.offset;
+        const anchor = cells[y]?.[x];
+        const definition = definitionFor(cell.symbol, definitions);
+        if (anchor?.symbol !== cell.symbol || !anchors.has(y * cols + x)
+          || cell.offset >= widthOf(definition) || (cell.rowOffset ?? 0) >= heightOf(definition)) {
+          cellsInRow[col] = withoutSymbol(cell);
+        }
       }
     }
     return cells;
   }
 
+  function loadCells(data, rows, cols, definitions) {
+    if (!Array.isArray(data) || data.length !== rows) throw new Error("В JSON-файле повреждена сетка схемы.");
+    return normalizeCells(data.map((row) => {
+      if (!Array.isArray(row) || row.length !== cols) throw new Error("В JSON-файле повреждена сетка схемы.");
+      return row.map((cell) => {
+        const color = validColor(cell?.color) ? cell.color.toLowerCase() : null;
+        const definition = definitionFor(cell?.symbol, definitions);
+        if (!definition) return withoutSymbol({ color });
+        const offset = Number.isInteger(cell.offset) && cell.offset >= 0 && cell.offset < widthOf(definition) ? cell.offset : 0;
+        const rowOffset = Number.isInteger(cell.rowOffset) && cell.rowOffset > 0 && cell.rowOffset < heightOf(definition) ? cell.rowOffset : 0;
+        return {
+          symbol: definition.id, color, offset,
+          ...(rowOffset ? { rowOffset } : {}),
+          ...(definition.image && cell.flipX === true ? { flipX: true } : {}),
+          ...(definition.image && cell.flipY === true ? { flipY: true } : {}),
+        };
+      });
+    }), definitions);
+  }
+
   function loadChart(data) {
     if (data?.app !== "petlya" || data.version !== 1 || !validSize(data.rows) || !validSize(data.cols)
-      || typeof data.title !== "string" || !Array.isArray(data.cells) || data.cells.length !== data.rows) {
+      || typeof data.title !== "string") {
       throw new Error("Выберите JSON-проект, сохранённый в редакторе «Петля».");
     }
     const chart = newChart(data.title, data.rows, data.cols);
     chart.oddRows = data.oddRows === true;
     chart.showRepeat = data.showRepeat === true;
+    chart.showLegend = data.showLegend !== false;
     if (data.repeat && ["top", "bottom", "left", "right"].every((key) => Number.isInteger(data.repeat[key]))) {
       chart.repeat = intersect(data.repeat, chart.rows, chart.cols);
     }
-    chart.cells = normalizeCells(data.cells.map((row) => {
-      if (!Array.isArray(row) || row.length !== chart.cols) throw new Error("В JSON-файле повреждена сетка схемы.");
-      return row.map((cell) => {
-        const symbol = Object.hasOwn(symbols, cell?.symbol) ? cell.symbol : "";
-        const offset = cell?.offset;
-        const color = typeof cell?.color === "string" && colorPattern.test(cell.color) ? cell.color.toLowerCase() : null;
-        return { symbol, color, offset: Number.isInteger(offset) && offset >= 0 && offset < symbolWidth(symbol) ? offset : 0 };
-      });
-    }));
+    chart.definitions = readDefinitions(data.definitions);
+    chart.cells = loadCells(data.cells, chart.rows, chart.cols, chart.definitions);
     return chart;
+  }
+
+  function serializeChart(chart) {
+    return { ...chart, definitions: Object.values(usedDefinitions(chart.cells, chart.definitions)) };
   }
 
   function cloneChart(chart) {
@@ -128,45 +223,77 @@ const ChartModel = (() => {
     return top <= bottom && left <= right ? { top, bottom, left, right } : null;
   }
 
-  function clearSymbol(row, col) {
-    const cell = row[col];
+  function clearSymbol(chart, row, col) {
+    const cell = chart.cells[row][col];
     if (!cell.symbol) return false;
-    const start = col - cell.offset;
-    for (let index = start; index < start + symbolWidth(cell.symbol); index++) {
-      row[index] = { ...row[index], symbol: "", offset: 0 };
+    const definition = definitionFor(cell.symbol, chart.definitions);
+    const top = row - (cell.rowOffset ?? 0);
+    const left = col - cell.offset;
+    for (let y = top; y < top + heightOf(definition); y++) {
+      for (let x = left; x < left + widthOf(definition); x++) {
+        chart.cells[y][x] = withoutSymbol(chart.cells[y][x]);
+      }
     }
     return true;
   }
 
-  function placeSymbol(chart, rowIndex, col, symbol) {
-    const row = chart.cells[rowIndex];
-    const width = symbolWidth(symbol);
-    if (col + width > chart.cols) return false;
-    if (row[col].symbol === symbol && row[col].offset === 0) return false;
-    for (let index = col; index < col + width; index++) clearSymbol(row, index);
-    for (let index = 0; index < width; index++) {
-      row[col + index] = { ...row[col + index], symbol, offset: index };
+  function placeSymbol(chart, row, col, definition) {
+    const width = widthOf(definition);
+    const height = heightOf(definition);
+    if (col + width > chart.cols || row + height > chart.rows) return false;
+    const current = chart.cells[row][col];
+    if (current.symbol === definition.id && !current.offset && !current.rowOffset && !current.flipX && !current.flipY) return false;
+    for (let dy = 0; dy < height; dy++) {
+      for (let dx = 0; dx < width; dx++) clearSymbol(chart, row + dy, col + dx);
+    }
+    for (let dy = 0; dy < height; dy++) {
+      for (let dx = 0; dx < width; dx++) {
+        chart.cells[row + dy][col + dx] = {
+          ...chart.cells[row + dy][col + dx], symbol: definition.id, offset: dx,
+          ...(dy ? { rowOffset: dy } : {}),
+        };
+      }
+    }
+    if (!Object.hasOwn(builtins, definition.id) && !Object.hasOwn(chart.definitions, definition.id)) {
+      chart.definitions = { ...chart.definitions, [definition.id]: definition };
     }
     return true;
   }
 
-  function paint(chart, { row, col }, mode, symbol, color, applySymbol, applyColor) {
+  function paint(chart, { row, col }, mode, definition, color, applySymbol, applyColor) {
     if (mode === "erase") {
       const line = chart.cells[row];
-      const currentColor = line[col].color;
-      const changed = clearSymbol(line, col) || currentColor !== null;
-      if (changed) line[col] = blank;
+      const changed = clearSymbol(chart, row, col) || line[col].color !== null;
+      line[col] = blank;
       return changed;
     }
-    const width = applySymbol ? symbolWidth(symbol) : 1;
-    if (col + width > chart.cols) return false;
-    let changed = applySymbol && placeSymbol(chart, row, col, symbol);
+    const stamp = applySymbol && definition;
+    const width = widthOf(stamp);
+    const height = heightOf(stamp);
+    if (col + width > chart.cols || row + height > chart.rows) return false;
+    let changed = Boolean(stamp && placeSymbol(chart, row, col, stamp));
     if (applyColor) {
-      const line = chart.cells[row];
-      for (let index = col; index < col + width; index++) {
-        if (line[index].color === color) continue;
-        line[index] = { ...line[index], color };
-        changed = true;
+      for (let dy = 0; dy < height; dy++) {
+        const line = chart.cells[row + dy];
+        for (let dx = 0; dx < width; dx++) {
+          const index = col + dx;
+          if (line[index].color !== color) {
+            line[index] = { ...line[index], color };
+            changed = true;
+          }
+        }
+      }
+    }
+    return changed;
+  }
+
+  function fillSymbol(chart, rect, definition) {
+    const width = widthOf(definition);
+    const height = heightOf(definition);
+    let changed = false;
+    for (let row = rect.top; row + height - 1 <= rect.bottom; row += height) {
+      for (let col = rect.left; col + width - 1 <= rect.right; col += width) {
+        if (placeSymbol(chart, row, col, definition)) changed = true;
       }
     }
     return changed;
@@ -182,7 +309,7 @@ const ChartModel = (() => {
         resized.cells[row + top][col + left] = chart.cells[row][col];
       }
     }
-    normalizeCells(resized.cells);
+    normalizeCells(resized.cells, resized.definitions);
     if (chart.repeat) {
       const { repeat } = chart;
       resized.repeat = intersect({ top: repeat.top + top, bottom: repeat.bottom + top, left: repeat.left + left, right: repeat.right + left }, rows, cols);
@@ -191,26 +318,57 @@ const ChartModel = (() => {
   }
 
   function copyBlock(chart, rect) {
-    return normalizeCells(chart.cells.slice(rect.top, rect.bottom + 1).map((row) => row.slice(rect.left, rect.right + 1)));
+    const cells = normalizeCells(chart.cells.slice(rect.top, rect.bottom + 1)
+      .map((row) => row.slice(rect.left, rect.right + 1)), chart.definitions);
+    return { cells, definitions: usedDefinitions(cells, chart.definitions) };
+  }
+
+  function loadBlock(data) {
+    if (!validSize(data?.cells?.length) || !validSize(data.cells[0]?.length)) return null;
+    try {
+      const definitions = readDefinitions(data.definitions);
+      const cells = loadCells(data.cells, data.cells.length, data.cells[0].length, definitions);
+      return { cells, definitions: usedDefinitions(cells, definitions) };
+    } catch {
+      return null;
+    }
+  }
+
+  function serializeBlock(block) {
+    return { ...block, definitions: Object.values(block.definitions) };
   }
 
   function transformBlock(block, horizontal, vertical) {
-    const source = vertical ? block.slice().reverse() : block;
-    if (!horizontal) return source;
-    return source.map((row) => row.slice().reverse().map((cell) => ({
-      ...cell,
-      symbol: symbols[cell.symbol]?.mirror ?? cell.symbol,
-      offset: symbolWidth(cell.symbol) - cell.offset - 1,
-    })));
+    if (!horizontal && !vertical) return block;
+    const source = vertical ? block.cells.slice().reverse() : block.cells;
+    const cells = source.map((row) => (horizontal ? row.slice().reverse() : row).map((cell) => {
+      if (!cell.symbol) return cell;
+      const definition = definitionFor(cell.symbol, block.definitions);
+      const offset = horizontal ? widthOf(definition) - cell.offset - 1 : cell.offset;
+      const rowOffset = vertical ? heightOf(definition) - (cell.rowOffset ?? 0) - 1 : (cell.rowOffset ?? 0);
+      return {
+        symbol: (horizontal && definition.mirror) || cell.symbol, color: cell.color, offset,
+        ...(rowOffset ? { rowOffset } : {}),
+        ...(definition.image && Boolean(cell.flipX) !== horizontal ? { flipX: true } : {}),
+        ...(definition.image && Boolean(cell.flipY) !== vertical ? { flipY: true } : {}),
+      };
+    }));
+    return { ...block, cells };
   }
 
   function insertBlock(chart, block, { row, col }) {
-    if (row + block.length > chart.rows || col + block[0].length > chart.cols) return false;
-    block.forEach((source, offset) => {
-      const target = chart.cells[row + offset];
-      for (let index = col; index < col + source.length; index++) clearSymbol(target, index);
-      for (const [index, cell] of source.entries()) target[col + index] = cell;
-    });
+    const rows = block.cells.length;
+    const cols = block.cells[0].length;
+    if (row + rows > chart.rows || col + cols > chart.cols) return false;
+    for (let dy = 0; dy < rows; dy++) {
+      for (let dx = 0; dx < cols; dx++) clearSymbol(chart, row + dy, col + dx);
+    }
+    const definitions = { ...chart.definitions, ...block.definitions };
+    for (const [dy, source] of block.cells.entries()) {
+      const target = chart.cells[row + dy];
+      for (const [dx, cell] of source.entries()) target[col + dx] = cell;
+    }
+    chart.definitions = definitions;
     return true;
   }
 
@@ -226,8 +384,8 @@ const ChartModel = (() => {
 
   function legend(chart) {
     const used = new Set(chart.cells.flatMap((row) => row.map((cell) => cell.symbol)));
-    return symbolList.filter((symbol) => used.has(symbol.id));
+    return [...symbolList, ...legacyCables, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
-  return { maxSize, symbolList, symbols, validSize, symbolWidth, newChart, sampleChart, loadChart, cloneChart, bounds, paint, resize, copyBlock, transformBlock, insertBlock, eraseBlock, legend };
+  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillSymbol, resize, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
 })();
