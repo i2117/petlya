@@ -1,3 +1,5 @@
+import { modelBytes, modelCacheSupported, cachedModelBytes, removeCachedModel } from "./knit-model-cache.mjs?v=1";
+
 const garments = {
   swatch: {
     path: "M 110 95 Q 256 83 402 95 L 414 409 Q 256 429 98 409 Z",
@@ -212,9 +214,54 @@ export function setup(openInEditor) {
   const status = byId("knit-ai-status");
   const result = byId("knit-ai-result");
   const image = byId("knit-ai-image");
+  const cacheControls = byId("knit-cache-controls");
+  const cacheSave = byId("knit-cache-save");
+  const cacheRemove = byId("knit-cache-remove");
+  const cacheStatus = byId("knit-cache-status");
+  const cachePreference = "petlya.model-cache";
+  const cacheAvailable = modelCacheSupported();
+  const sizeFormat = new Intl.NumberFormat("ru", { maximumFractionDigits: 0, style: "unit", unit: "megabyte" });
+  const formatSize = (bytes) => sizeFormat.format(bytes / 1_000_000);
   let chart, selection, returnToGallery, worker, imageUrl;
+  let cacheNotice = "";
+  let cacheRevision = 0;
+  let removingCache = false;
   const controls = [shape, region, even, color, chartColors];
   const gpuAvailable = Boolean(isSecureContext && navigator.gpu && window.Worker && window.Float16Array);
+
+  function setCachePreference(save) {
+    cacheSave.checked = save;
+    try {
+      localStorage.setItem(cachePreference, save ? "1" : "0");
+    } catch {
+      // The preference still works until the page closes.
+    }
+  }
+
+  async function refreshCacheStatus() {
+    if (!cacheAvailable || !dialog.open) return;
+    const revision = ++cacheRevision;
+    let bytes = 0;
+    let message = "";
+    try {
+      bytes = await cachedModelBytes();
+      if (bytes > 0) message = bytes === modelBytes
+        ? `Модель сохранена · ${formatSize(bytes)}`
+        : `Сохранено ${formatSize(bytes)} из ${formatSize(modelBytes)}`;
+    } catch {
+      message = "Хранилище модели сейчас недоступно.";
+    }
+    if (!dialog.open || revision !== cacheRevision) return;
+    cacheRemove.hidden = bytes === 0;
+    cacheStatus.textContent = [cacheNotice, message].filter(Boolean).join(" ");
+  }
+
+  function syncAIControls() {
+    const busy = Boolean(worker) || removingCache;
+    cacheSave.disabled = busy || !gpuAvailable;
+    cacheRemove.disabled = busy;
+    generate.disabled = busy || !gpuAvailable;
+  }
 
   function resetResult() {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -253,21 +300,62 @@ export function setup(openInEditor) {
     color.value = pattern?.color ?? "#ab80ac";
     chartColors.checked = Boolean(pattern?.contrast);
     aiNote.textContent = gpuAvailable
-      ? "Модель загружается по запросу (около 710 МБ). Эскиз создаётся на вашем устройстве и может изменить детали узора."
+      ? `Для генерации нужно около ${formatSize(modelBytes)} весов. Эскиз создаётся на устройстве и может изменить детали узора.`
       : "Для ИИ-эскиза нужен браузер с WebGPU и поддержкой 16-битных вычислений.";
-    generate.disabled = !gpuAvailable;
+    cacheControls.hidden = !cacheAvailable;
+    cacheNotice = "";
+    cacheStatus.textContent = "";
+    cacheRemove.hidden = true;
+    try {
+      cacheSave.checked = localStorage.getItem(cachePreference) === "1";
+    } catch {
+      // Keep a previously selected preference on this page.
+    }
+    syncAIControls();
     render();
     dialog.showModal();
+    refreshCacheStatus();
   }
 
   function stopGeneration() {
     worker?.terminate();
     worker = undefined;
     for (const control of controls) control.disabled = false;
-    generate.disabled = !gpuAvailable;
     cancel.hidden = true;
+    syncAIControls();
+    refreshCacheStatus();
   }
 
+  cacheSave.addEventListener("change", () => {
+    setCachePreference(cacheSave.checked);
+    cacheNotice = "";
+    refreshCacheStatus();
+  });
+  cacheRemove.addEventListener("click", async () => {
+    removingCache = true;
+    cacheNotice = "Удаляем модель…";
+    syncAIControls();
+    refreshCacheStatus();
+    try {
+      if (await removeCachedModel()) {
+        setCachePreference(false);
+        cacheNotice = "Модель удалена.";
+      } else {
+        cacheNotice = "Модель используется в другой вкладке. Попробуйте после окончания генерации.";
+      }
+    } catch {
+      cacheNotice = "Не удалось удалить модель. Попробуйте ещё раз.";
+    } finally {
+      removingCache = false;
+      syncAIControls();
+      refreshCacheStatus();
+    }
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key !== cachePreference) return;
+    cacheSave.checked = event.newValue === "1";
+    refreshCacheStatus();
+  });
   for (const control of controls) control.addEventListener("change", render);
   cancel.addEventListener("click", () => {
     stopGeneration();
@@ -282,19 +370,25 @@ export function setup(openInEditor) {
   });
 
   generate.addEventListener("click", () => {
-    if (worker) return;
+    if (worker || removingCache) return;
     resetResult();
+    cacheNotice = "";
+    refreshCacheStatus();
     status.textContent = "Проверяем графический процессор…";
     try {
-      const job = new Worker(new URL("./knit-ai.mjs?v=1", import.meta.url), { type: "module" });
+      const job = new Worker(new URL("./knit-ai.mjs?v=2", import.meta.url), { type: "module" });
       worker = job;
       for (const control of controls) control.disabled = true;
-      generate.disabled = true;
+      syncAIControls();
       cancel.hidden = false;
       job.onmessage = ({ data }) => {
         if (worker !== job) return;
         if (data.error) console.warn("Petlya image generation:", data.error);
-        status.textContent = data.message;
+        if (data.message) status.textContent = data.message;
+        if (data.cacheWarning) {
+          cacheNotice = data.cacheWarning;
+          refreshCacheStatus();
+        }
         if (data.blob) {
           imageUrl = URL.createObjectURL(data.blob);
           image.src = imageUrl;
@@ -308,7 +402,7 @@ export function setup(openInEditor) {
         status.textContent = "Не удалось запустить генерацию в этом браузере.";
       };
       const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-      job.postMessage({ pixels, subject: garments[shape.value].prompt }, [pixels.data.buffer]);
+      job.postMessage({ pixels, subject: garments[shape.value].prompt, saveModel: cacheAvailable && cacheSave.checked }, [pixels.data.buffer]);
     } catch {
       stopGeneration();
       status.textContent = "Не удалось запустить генерацию в этом браузере.";

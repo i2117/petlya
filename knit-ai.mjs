@@ -1,12 +1,9 @@
-const modelRoot = "https://huggingface.co/cursedhelm/aderpy-deepdreamer-onnx/resolve/fa62aeaf4ee8a66f77cdc2592983210451857aae/tiny-sd-web-q4f16/";
+import {
+  modelRoot, modelFiles, modelCacheDirectory, cachedModelFile, saveModelFile, withModelCacheLock,
+} from "./knit-model-cache.mjs?v=1";
+
 const runtimeRoot = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/";
 const tokenizerUrl = "https://cdn.jsdelivr.net/npm/@huggingface/tokenizers@0.2.0/dist/tokenizers.mjs";
-const components = {
-  text_encoder: { name: "Кодировщик текста", bytes: 69_631_480 },
-  vae_encoder: { name: "Кодировщик изображения", bytes: 68_426_361 },
-  unet: { name: "Модель генерации", bytes: 465_548_639 },
-  vae_decoder: { name: "Декодировщик изображения", bytes: 97_587_114 },
-};
 const imageSize = 384;
 const latentSize = imageSize / 8;
 const latentShape = [1, 4, latentSize, latentSize];
@@ -25,10 +22,9 @@ async function fetchModelFile(path, init) {
   }
 }
 
-async function loadWeights(component) {
-  const { bytes, name } = components[component];
+async function downloadModelFile({ bytes, name, path }) {
   progress(`${name} · загрузка…`);
-  const response = await fetchModelFile(`${component}/model.onnx`, { cache: "no-store" });
+  const response = await fetchModelFile(path, { cache: "no-store" });
   let output;
   if (!response.body) {
     output = new Uint8Array(await response.arrayBuffer());
@@ -55,12 +51,58 @@ async function loadWeights(component) {
     if (offset !== bytes) throw new GenerationError("Загрузка модели прервалась. Попробуйте ещё раз.");
   }
   if (output.byteLength !== bytes) throw new GenerationError("Размер файла модели отличается от ожидаемого.");
-  progress(`${name} · подготовка…`);
   return output;
 }
 
-async function openSession(ort, component) {
-  const weights = await loadWeights(component);
+async function modelLoader(save) {
+  let directory;
+  function cacheFailed(error) {
+    const cacheWarning = error.name === "QuotaExceededError"
+      ? "В хранилище браузера не хватило места для модели."
+      : "Хранилище модели сейчас недоступно.";
+    self.postMessage({ cacheWarning });
+    save = false;
+  }
+  try {
+    directory = await modelCacheDirectory(save);
+    if (save && !directory) cacheFailed(new Error());
+  } catch (error) {
+    if (save) cacheFailed(error);
+  }
+
+  return async (key) => {
+    const file = modelFiles[key];
+    async function load() {
+      if (directory) {
+        try {
+          const cached = await cachedModelFile(directory, file);
+          if (cached) {
+            progress(`${file.name} · из хранилища…`);
+            return new Uint8Array(await cached.arrayBuffer());
+          }
+        } catch (error) {
+          directory = null;
+          if (save) cacheFailed(error);
+        }
+      }
+      const data = await downloadModelFile(file);
+      if (directory && save) {
+        progress(`${file.name} · сохраняем на устройстве…`);
+        try {
+          await saveModelFile(directory, file, data);
+        } catch (error) {
+          cacheFailed(error);
+        }
+      }
+      return data;
+    }
+    return directory ? withModelCacheLock(load) : load();
+  };
+}
+
+async function openSession(ort, load, component) {
+  const weights = await load(component);
+  progress(`${modelFiles[component].name} · подготовка…`);
   return ort.InferenceSession.create(weights, {
     executionProviders: [{ name: "webgpu", preferredLayout: "NCHW" }],
     enableCpuMemArena: false,
@@ -109,8 +151,8 @@ function inputImage(pixels) {
   return input;
 }
 
-async function encodeImage(ort, pixels) {
-  const session = await openSession(ort, "vae_encoder");
+async function encodeImage(ort, load, pixels) {
+  const session = await openSession(ort, load, "vae_encoder");
   try {
     progress("Читаем фактуру образца…");
     const feed = tensor(ort, session, "sample", inputImage(pixels), [1, 3, imageSize, imageSize]);
@@ -123,13 +165,14 @@ async function encodeImage(ort, pixels) {
   }
 }
 
-async function encodePrompts(ort, Tokenizer, subject) {
-  const [model, config] = await Promise.all(["tokenizer.json", "tokenizer_config.json"].map(async (name) =>
-    (await fetchModelFile(`tokenizer/${name}`)).json()));
+async function encodePrompts(ort, load, Tokenizer, subject) {
+  const decoder = new TextDecoder();
+  const model = JSON.parse(decoder.decode(await load("tokenizer")));
+  const config = JSON.parse(decoder.decode(await load("tokenizerConfig")));
   const tokenizer = new Tokenizer(model, config);
   const eos = tokenizer.token_to_id(config.eos_token);
   const count = config.model_max_length;
-  const session = await openSession(ort, "text_encoder");
+  const session = await openSession(ort, load, "text_encoder");
   const prompts = [
     `product photography of a ${subject}, same stitch pattern and yarn colors, realistic wool fibers, soft natural light, neutral studio background`,
     "illustration, plastic, computer graphics, lettering, grid lines, watermark",
@@ -175,8 +218,8 @@ function addNoise(latent, alpha) {
   }
 }
 
-async function denoise(ort, latent, { count, embeddings }) {
-  const session = await openSession(ort, "unet");
+async function denoise(ort, load, latent, { count, embeddings }) {
+  const session = await openSession(ort, load, "unet");
   const alphas = alphaSchedule();
   const timesteps = [375, 325, 275, 225, 175, 125, 75, 25];
   addNoise(latent, alphas[timesteps[0]]);
@@ -209,8 +252,8 @@ async function denoise(ort, latent, { count, embeddings }) {
   }
 }
 
-async function decodeImage(ort, latent) {
-  const session = await openSession(ort, "vae_decoder");
+async function decodeImage(ort, load, latent) {
+  const session = await openSession(ort, load, "vae_decoder");
   try {
     progress("Собираем изображение…");
     const feed = tensor(ort, session, "latent_sample", latent.map((value) => value / latentScale), latentShape);
@@ -233,7 +276,7 @@ async function decodeImage(ort, latent) {
   }
 }
 
-self.onmessage = async ({ data: { pixels, subject } }) => {
+self.onmessage = async ({ data: { pixels, subject, saveModel } }) => {
   try {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter?.features.has("shader-f16") || typeof OffscreenCanvas !== "function") {
@@ -248,10 +291,11 @@ self.onmessage = async ({ data: { pixels, subject } }) => {
     ort.env.wasm.wasmPaths = runtimeRoot;
     ort.env.wasm.numThreads = 1;
     ort.env.webgpu.adapter = adapter;
-    const latent = await encodeImage(ort, pixels);
-    const prompts = await encodePrompts(ort, Tokenizer, subject);
-    const refined = await denoise(ort, latent, prompts);
-    const blob = await decodeImage(ort, refined);
+    const load = await modelLoader(saveModel);
+    const latent = await encodeImage(ort, load, pixels);
+    const prompts = await encodePrompts(ort, load, Tokenizer, subject);
+    const refined = await denoise(ort, load, latent, prompts);
+    const blob = await decodeImage(ort, load, refined);
     self.postMessage({ done: true, message: "Эскиз готов.", blob });
   } catch (error) {
     const message = error instanceof GenerationError ? error.message

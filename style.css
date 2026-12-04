@@ -209,7 +209,10 @@ dialog::backdrop { background: #1d132b72; backdrop-filter: blur(2px); }
 .knit-yarn-color input { width: 48px; min-height: 34px; padding: 4px; cursor: pointer; }
 .knit-ai { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .knit-ai .dialog-note { margin-top: 7px; }
-#knit-ai-status:empty { display: none; }
+.knit-cache-controls { margin-bottom: 10px; }
+.knit-cache-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.knit-cache-actions .button { min-height: 32px; padding-inline: 8px; }
+#knit-ai-status:empty, #knit-cache-status:empty { display: none; }
 .knit-ai-result { max-width: 430px; margin: 12px auto 0; }
 #knit-ai-generate { white-space: normal; text-align: center; }
 

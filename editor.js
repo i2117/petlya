@@ -1125,7 +1125,7 @@
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        const tools = await (knitTools ??= import("./knit-preview.mjs?v=1")
+        const tools = await (knitTools ??= import("./knit-preview.mjs?v=2")
           .then(({ setup }) => setup((next) => {
             replaceChart(next);
             setZoom(100);

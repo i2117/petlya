@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
   <script defer src="model.js?v=7"></script>
   <script defer src="drawing.js?v=7"></script>
-  <script defer src="editor.js?v=9"></script>
+  <script defer src="editor.js?v=10"></script>
 </head>
 <body>
   <header class="app-header">
@@ -213,6 +213,13 @@
       </div>
     </div>
     <div class="knit-ai">
+      <div id="knit-cache-controls" class="knit-cache-controls" hidden>
+        <div class="knit-cache-actions">
+          <label class="switch-label"><span>Сохранять модель на устройстве</span><input id="knit-cache-save" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+          <button id="knit-cache-remove" class="button quiet" type="button" hidden>Удалить модель</button>
+        </div>
+        <p id="knit-cache-status" class="dialog-note" role="status"></p>
+      </div>
       <div class="knit-ai-actions">
         <button id="knit-ai-generate" class="button primary" type="button">Сгенерировать фотореалистичный эскиз</button>
         <button id="knit-ai-cancel" class="button secondary" type="button" hidden>Отменить</button>
