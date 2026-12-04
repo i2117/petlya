@@ -682,6 +682,17 @@
     }
   }
 
+  function constrainStroke(stroke, cell, event) {
+    const { start } = stroke;
+    if (!stroke.axis) {
+      if (cell.row === start.row && cell.col === start.col) return cell;
+      const horizontal = Math.abs(event.clientX - start.clientX);
+      const vertical = Math.abs(event.clientY - start.clientY);
+      stroke.axis = horizontal >= vertical ? "row" : "column";
+    }
+    return stroke.axis === "row" ? { row: start.row, col: cell.col } : { row: cell.row, col: start.col };
+  }
+
   canvas.addEventListener("pointerdown", (event) => {
     if (gesture || (event.button !== 0 && event.button !== 1)) return;
     const number = event.button === 0 ? pointerNumber(event) : null;
@@ -714,7 +725,8 @@
       const drawingSymbols = mode === "brush" && applySymbol && activeSymbol();
       gesture = {
         type: "stroke", pointer: event.pointerId, before: M.cloneChart(chart), last: point,
-        lockedRow: drawingSymbols ? point.row : null, changed: false,
+        start: drawingSymbols ? { ...point, clientX: event.clientX, clientY: event.clientY } : null,
+        axis: null, changed: false,
       };
       if (drawingSymbols) strokeFeedback = { stamps: [], highlighted: true };
       brushAt(point);
@@ -736,7 +748,7 @@
     keyboard = false;
     if (!gesture && strokeFeedback) strokeFeedback.highlighted = false;
     const cell = pointerCell(event, Boolean(gesture));
-    const point = cell && gesture?.type === "stroke" && gesture.lockedRow != null ? { row: gesture.lockedRow, col: cell.col } : cell;
+    const point = cell && gesture?.start ? constrainStroke(gesture, cell, event) : cell;
     hover = point;
     if (point) {
       cursor = point;
