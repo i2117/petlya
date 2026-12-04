@@ -27,6 +27,8 @@
   const baseCtx = base.getContext("2d");
   const projectName = byId("project-name");
   const symbolPalette = byId("symbol-palette");
+  const selectionActions = byId("selection-actions");
+  const selectionMenu = byId("selection-menu");
   const undo = [];
   const redo = [];
   const storage = await openStorage();
@@ -371,16 +373,17 @@
     byId("copy").disabled = !selection;
     byId("fill-selection").hidden = !selecting;
     byId("delete-selection").hidden = !selecting;
-    byId("paste").hidden = !selecting || !block;
+    byId("paste").hidden = !selecting;
     byId("save-block").hidden = !selecting && Boolean(activeBlock);
     byId("mirror-horizontal").hidden = mode !== "paste";
     byId("mirror-vertical").hidden = mode !== "paste";
     const definition = activeSymbol();
     const fillSymbol = applySymbol && Boolean(definition);
-    byId("fill-selection").disabled = !selection || (!fillSymbol && !applyColor);
-    byId("fill-selection-label").textContent = fillSymbol
+    const fill = byId("fill-selection");
+    fill.disabled = !selection || (!fillSymbol && !applyColor);
+    labelAction(fill, fillSymbol
       ? (applyColor ? "Заполнить символом и цветом" : "Заполнить символом")
-      : (applyColor ? "Заполнить цветом" : "Заполнить");
+      : (applyColor ? "Заполнить цветом" : "Заполнить"));
     byId("save-block").disabled = !selection && (!block || Boolean(activeBlock));
     byId("paste").disabled = !block || mode === "paste";
     byId("delete-selection").disabled = !selection;
@@ -388,13 +391,18 @@
     byId("mirror-vertical").disabled = !block;
     byId("mirror-horizontal").setAttribute("aria-pressed", String(mirrorX));
     byId("mirror-vertical").setAttribute("aria-pressed", String(mirrorY));
-    byId("selection-actions").hidden = mode !== "select" && mode !== "paste";
-    byId("insert-line").hidden = !selectedAxis;
+    const showSelectionActions = selecting || mode === "paste";
+    selectionActions.hidden = !showSelectionActions;
+    selectionMenu.disabled = !showSelectionActions;
+    if (!showSelectionActions) closeSelectionMenu();
+    const insertLine = byId("insert-line");
+    insertLine.hidden = !selectedAxis;
     const isRow = selectedAxis?.row != null;
     const atLimit = selectedAxis && (isRow ? chart.rows : chart.cols) >= M.maxSize;
     if (selectedAxis) {
-      byId("insert-before").textContent = isRow ? "Вставить ряд выше" : "Вставить столбец слева";
-      byId("insert-after").textContent = isRow ? "Вставить ряд ниже" : "Вставить столбец справа";
+      insertLine.dataset.axis = isRow ? "row" : "column";
+      labelAction(byId("insert-before"), isRow ? "Вставить ряд выше" : "Вставить столбец слева");
+      labelAction(byId("insert-after"), isRow ? "Вставить ряд ниже" : "Вставить столбец справа");
       byId("insert-before").disabled = atLimit;
       byId("insert-after").disabled = atLimit;
     }
@@ -407,6 +415,21 @@
     if (atLimit) hint = isRow ? `Максимум ${M.maxSize} рядов.` : `Максимум ${M.maxSize} столбцов.`;
     byId("tool-message").textContent = hint;
     updateSymbolCaption();
+  }
+
+  function labelAction(button, label) {
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+
+  function closeSelectionMenu(restoreFocus = false) {
+    if (selectionMenu.getAttribute("aria-expanded") !== "true") return false;
+    selectionMenu.setAttribute("aria-expanded", "false");
+    if (restoreFocus) {
+      const target = selectionMenu.offsetWidth && !selectionMenu.disabled ? selectionMenu : canvas;
+      target.focus({ preventScroll: true });
+    }
+    return true;
   }
 
   function syncDocument(resetInputs = true) {
@@ -968,7 +991,12 @@
     const command = event.ctrlKey || event.metaKey;
     const copyingSelection = command && code === "KeyC" && target === byId("copy-content");
     const editing = !copyingSelection && target.matches("input, select, textarea, [contenteditable]");
-    if (event.defaultPrevented || editing || document.querySelector("dialog[open]") || event.altKey || gesture) return;
+    if (event.defaultPrevented || document.querySelector("dialog[open]") || event.altKey || gesture) return;
+    if (event.key === "Escape" && closeSelectionMenu(true)) {
+      event.preventDefault();
+      return;
+    }
+    if (editing) return;
     if (command) {
       const handlers = {
         KeyZ: event.shiftKey ? () => moveThroughHistory(redo, undo) : () => moveThroughHistory(undo, redo),
@@ -1194,6 +1222,23 @@
   byId("zoom-reset").addEventListener("click", () => setZoom(100));
   byId("undo").addEventListener("click", () => moveThroughHistory(undo, redo));
   byId("redo").addEventListener("click", () => moveThroughHistory(redo, undo));
+  const selectionTools = byId("selection-tools");
+  selectionMenu.addEventListener("click", () => {
+    if (!closeSelectionMenu()) selectionMenu.setAttribute("aria-expanded", "true");
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!selectionTools.contains(event.target)) closeSelectionMenu();
+  });
+  selectionActions.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (button && button.id !== "mirror-horizontal" && button.id !== "mirror-vertical") closeSelectionMenu(true);
+  });
+  byId("copy-content").addEventListener("change", (event) => {
+    const { value, selectedOptions } = event.currentTarget;
+    const icon = value === "symbols" ? "knit-stitch" : value === "colors" ? "palette" : "layers";
+    byId("copy-layer-icon").innerHTML = D.icon(icon);
+    byId("copy-layer").title = `Что копировать — ${selectedOptions[0].textContent.toLowerCase()}`;
+  });
   byId("insert-before").addEventListener("click", () => insertNextToSelection(false));
   byId("insert-after").addEventListener("click", () => insertNextToSelection(true));
   byId("fill-selection").addEventListener("click", fillSelection);

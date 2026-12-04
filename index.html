@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <script defer src="model.js?v=12"></script>
-  <script defer src="drawing.js?v=10"></script>
-  <script defer src="editor.js?v=14"></script>
+  <script defer src="drawing.js?v=11"></script>
+  <script defer src="editor.js?v=15"></script>
 </head>
 <body>
   <header class="app-header">
@@ -86,15 +86,44 @@
 
       <section class="panel workspace" aria-label="Рабочее поле">
         <header class="workspace-header">
-          <div class="toolbar" role="group" aria-label="Инструменты">
-            <button class="icon-button tool" data-mode="brush" type="button" aria-label="Кисть" title="Кисть (B)" aria-pressed="true"><span data-icon="pencil"></span></button>
-            <button class="icon-button tool" data-mode="erase" type="button" aria-label="Ластик" title="Ластик (E)" aria-pressed="false"><span data-icon="eraser"></span></button>
-            <button class="icon-button tool" data-mode="select" type="button" aria-label="Выделить участок" title="Выделить участок (V)" aria-pressed="false"><span data-icon="select"></span></button>
-            <button class="icon-button tool" data-mode="repeat" type="button" aria-label="Отметить раппорт" title="Отметить раппорт (R)" aria-pressed="false"><span data-icon="repeat"></span></button>
-            <button class="icon-button tool" data-mode="pan" type="button" aria-label="Перемещать схему" title="Перемещать схему" aria-pressed="false"><span data-icon="hand"></span></button>
-            <span class="divider"></span>
-            <button class="icon-button" id="undo" type="button" aria-label="Отменить действие" title="Отменить (Ctrl/⌘ Z)" disabled><span data-icon="undo"></span></button>
-            <button class="icon-button" id="redo" type="button" aria-label="Вернуть действие" title="Вернуть (Ctrl/⌘ Shift Z)" disabled><span data-icon="redo"></span></button>
+          <div class="editing-tools">
+            <div class="toolbar" role="group" aria-label="Инструменты">
+              <button class="icon-button tool" data-mode="brush" type="button" aria-label="Кисть" title="Кисть (B)" aria-pressed="true"><span data-icon="pencil"></span></button>
+              <button class="icon-button tool" data-mode="erase" type="button" aria-label="Ластик" title="Ластик (E)" aria-pressed="false"><span data-icon="eraser"></span></button>
+              <button class="icon-button tool" data-mode="select" type="button" aria-label="Выделить участок" title="Выделить участок (V)" aria-pressed="false"><span data-icon="select"></span></button>
+              <button class="icon-button tool" data-mode="repeat" type="button" aria-label="Отметить раппорт" title="Отметить раппорт (R)" aria-pressed="false"><span data-icon="repeat"></span></button>
+              <button class="icon-button tool" data-mode="pan" type="button" aria-label="Перемещать схему" title="Перемещать схему" aria-pressed="false"><span data-icon="hand"></span></button>
+              <span class="divider"></span>
+              <button class="icon-button" id="undo" type="button" aria-label="Отменить действие" title="Отменить (Ctrl/⌘ Z)" disabled><span data-icon="undo"></span></button>
+              <button class="icon-button" id="redo" type="button" aria-label="Вернуть действие" title="Вернуть (Ctrl/⌘ Shift Z)" disabled><span data-icon="redo"></span></button>
+            </div>
+            <div id="selection-tools" class="selection-tools">
+              <button class="icon-button selection-menu" id="selection-menu" type="button" aria-label="Действия выделения" title="Действия выделения" aria-controls="selection-actions" aria-expanded="false" disabled><span data-icon="more"></span></button>
+              <div class="selection-actions" id="selection-actions" role="group" aria-label="Действия выделения" hidden>
+                <button class="icon-button fill-action" id="fill-selection" type="button" aria-label="Заполнить символом" title="Заполнить символом"><span data-icon="fill"></span></button>
+                <button class="icon-button" id="save-block" type="button" aria-label="Сохранить фрагмент" title="Сохранить фрагмент в «Пользовательские»"><span data-icon="save-fragment"></span></button>
+                <div class="copy-selection" id="copy-selection" hidden>
+                  <button class="icon-button" id="copy" type="button" aria-label="Копировать" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span></button>
+                  <label class="icon-button copy-layer" id="copy-layer" title="Что копировать — цвет и символы">
+                    <span id="copy-layer-icon" data-icon="layers"></span><span data-icon="chevron"></span>
+                    <select id="copy-content" aria-label="Что копировать">
+                      <option value="both">Цвет и символы</option>
+                      <option value="symbols">Только символы</option>
+                      <option value="colors">Только цвет</option>
+                    </select>
+                  </label>
+                </div>
+                <button class="icon-button" id="paste" type="button" aria-label="Вставить" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span></button>
+                <button class="icon-button" id="delete-selection" type="button" aria-label="Очистить выделенные клетки" title="Очистить выделенные клетки (Delete)"><span data-icon="trash"></span></button>
+                <div class="insert-line" id="insert-line" role="group" aria-label="Вставить пустой ряд или столбец" hidden>
+                  <button class="icon-button" id="insert-before" type="button" aria-label="Вставить перед выделением" title="Вставить перед выделением"><span data-icon="insert-line"></span></button>
+                  <button class="icon-button" id="insert-after" type="button" aria-label="Вставить после выделения" title="Вставить после выделения"><span data-icon="insert-line"></span></button>
+                </div>
+                <button class="icon-button" id="mirror-horizontal" type="button" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
+                <button class="icon-button" id="mirror-vertical" type="button" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
+                <button class="icon-button" id="cancel-selection" type="button" aria-label="Снять выделение" title="Снять выделение (Esc)"><span data-icon="close"></span></button>
+              </div>
+            </div>
           </div>
           <div class="view-tools">
             <button class="button secondary pin-labels" id="pin-labels" type="button" aria-label="Закрепить номера" aria-pressed="false" title="Закрепить номера петель и рядов при прокрутке"><span data-icon="pin"></span><span class="pin-label-text">Закрепить номера</span></button>
@@ -105,29 +134,6 @@
             </div>
           </div>
         </header>
-        <div class="selection-bar" id="selection-actions" hidden>
-          <div class="insert-line" id="insert-line" role="group" aria-label="Вставить пустой ряд или столбец" hidden>
-            <button type="button" class="button secondary" id="insert-before"></button>
-            <button type="button" class="button secondary" id="insert-after"></button>
-          </div>
-          <button type="button" class="button primary" id="fill-selection"><span data-icon="fill"></span><span id="fill-selection-label">Заполнить символом</span></button>
-          <button type="button" class="button secondary" id="save-block" title="Сохранить фрагмент в «Пользовательские»"><span data-icon="plus"></span>Сохранить фрагмент</button>
-          <div class="copy-selection" id="copy-selection" hidden>
-            <div class="field select-field">
-              <select id="copy-content" aria-label="Что копировать">
-                <option value="both">Цвет и символы</option>
-                <option value="symbols">Только символы</option>
-                <option value="colors">Только цвет</option>
-              </select>
-            </div>
-            <button type="button" class="button secondary" id="copy" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span>Копировать</button>
-          </div>
-          <button type="button" class="button secondary" id="paste" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span>Вставить</button>
-          <button type="button" class="icon-button" id="mirror-horizontal" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
-          <button type="button" class="icon-button" id="mirror-vertical" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
-          <button type="button" class="icon-button" id="delete-selection" aria-label="Очистить выделение" title="Очистить выделенные клетки (Delete)"><span data-icon="trash"></span></button>
-          <button type="button" class="icon-button close-selection" id="cancel-selection" aria-label="Снять выделение" title="Снять выделение (Esc)"><span data-icon="close"></span></button>
-        </div>
         <div class="board-scroll" id="board-scroll">
           <div class="board-stage">
             <div class="chart-paper">
@@ -311,7 +317,7 @@
       <li>Выберите символ, цвет или оба и проведите кистью по ряду или столбцу. Ластик тоже работает в одном ряду или столбце за мазок. Пока кнопка зажата, можно удлинить или укоротить мазок. Счётчик учитывает все клетки мазка. Отпустите кнопку, чтобы применить мазок.</li>
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
       <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
-      <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
+      <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Действия появятся справа от инструментов, а на узком экране откроются кнопкой «Действия выделения». Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
       <li>Нажмите на номер ряда или петли, чтобы вставить рядом пустой ряд (выше или ниже) либо столбец (слева или справа).</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
