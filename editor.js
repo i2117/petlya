@@ -217,7 +217,7 @@
     button.draggable = !editingSymbols;
     if (button.draggable) button.setAttribute("aria-keyshortcuts", "Shift+ArrowLeft Shift+ArrowRight");
     button.toggleAttribute("data-removing", editingSymbols);
-    button.append(isBlock ? D.blockCanvas(item) : D.symbolCanvas(item, 28, 28));
+    button.append(isBlock ? D.blockCanvas(item, 30, 16) : D.symbolCanvas(item, 14, 14));
     return button;
   }
 
@@ -257,9 +257,11 @@
       button.setAttribute("aria-pressed", String(pressed));
     }
     const active = activeSymbol();
-    byId("symbol-caption").textContent = editingSymbols ? "Нажмите на элемент, чтобы удалить его из палитры."
+    const caption = byId("symbol-caption");
+    caption.textContent = editingSymbols ? "Нажмите на элемент, чтобы удалить его из палитры."
       : mode === "paste" && block ? blockLabel(block)
       : active?.category === category ? active.label : "";
+    caption.title = caption.textContent;
   }
 
   function clearPaletteDrop() {
@@ -305,7 +307,9 @@
       button.setAttribute("aria-pressed", String((button.dataset.color || null) === color));
     }
     const selected = library.colors.find(([value]) => value === color);
-    byId("color-value").textContent = editingColors ? "Выберите цвет для удаления." : selected?.[1] ?? color?.toUpperCase() ?? "Без заливки";
+    const caption = byId("color-value");
+    caption.textContent = editingColors ? "Выберите цвет для удаления." : selected?.[1] ?? color?.toUpperCase() ?? "Без заливки";
+    caption.title = caption.textContent;
   }
 
   function showColorPanel() {
@@ -372,7 +376,11 @@
     byId("mirror-horizontal").hidden = mode !== "paste";
     byId("mirror-vertical").hidden = mode !== "paste";
     const definition = activeSymbol();
-    byId("fill-selection").disabled = !selection || !definition;
+    const fillSymbol = applySymbol && Boolean(definition);
+    byId("fill-selection").disabled = !selection || (!fillSymbol && !applyColor);
+    byId("fill-selection-label").textContent = fillSymbol
+      ? (applyColor ? "Заполнить символом и цветом" : "Заполнить символом")
+      : (applyColor ? "Заполнить цветом" : "Заполнить");
     byId("save-block").disabled = !selection && (!block || Boolean(activeBlock));
     byId("paste").disabled = !block || mode === "paste";
     byId("delete-selection").disabled = !selection;
@@ -713,19 +721,20 @@
     editingSymbols = false;
     useBlock(saved, saved.id);
     renderSymbols();
-    notify("Фрагмент добавлен в «Мои».");
+    notify("Фрагмент добавлен в «Пользовательские».");
     saveLibrary();
   }
 
   function fillSelection() {
-    const definition = activeSymbol();
-    if (!selection || !definition) return;
-    if (M.widthOf(definition) > selection.right - selection.left + 1 || M.heightOf(definition) > selection.bottom - selection.top + 1) {
+    if (!selection) return;
+    let definition = applySymbol ? activeSymbol() : null;
+    if (definition && (M.widthOf(definition) > selection.right - selection.left + 1 || M.heightOf(definition) > selection.bottom - selection.top + 1)) {
       notify("Выбранное обозначение не помещается в выделенный участок.");
-      return;
+      definition = null;
     }
+    if (!definition && !applyColor) return;
     const previous = M.cloneChart(chart);
-    if (M.fillSymbol(chart, selection, definition)) commit(previous);
+    if (M.fillArea(chart, selection, definition, color, applyColor)) commit(previous);
   }
 
   function eraseSelection() {

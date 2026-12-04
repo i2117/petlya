@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=12">
-  <script defer src="model.js?v=11"></script>
-  <script defer src="drawing.js?v=9"></script>
-  <script defer src="editor.js?v=13"></script>
+  <link rel="stylesheet" href="style.css?v=13">
+  <script defer src="model.js?v=12"></script>
+  <script defer src="drawing.js?v=10"></script>
+  <script defer src="editor.js?v=14"></script>
 </head>
 <body>
   <header class="app-header">
@@ -48,18 +48,18 @@
     <div class="layout">
       <aside class="panel library" id="library" aria-label="Палитра редактора">
         <section class="panel-section symbol-section">
+          <div class="symbol-tabs" role="group" aria-label="Группа обозначений" id="symbol-tabs">
+            <button class="icon-button" type="button" data-category="basic" aria-pressed="true" aria-label="Основные" title="Основные"><span data-icon="knit-stitch"></span></button>
+            <button class="icon-button" type="button" data-category="cables" aria-pressed="false" aria-label="Косы" title="Косы"><span data-icon="knit-cable"></span></button>
+            <button class="icon-button" type="button" data-category="mine" aria-pressed="false" aria-label="Пользовательские" title="Пользовательские"><span data-icon="magic-wand"></span></button>
+          </div>
           <div class="section-heading">
-            <span class="section-icon" data-icon="symbols"></span><h2>Обозначения</h2>
+            <h2>Обозначения</h2>
             <div class="section-actions">
               <button class="icon-button" id="toggle-colors" type="button" aria-pressed="true" title="Показывать панель цвета клетки" aria-label="Показывать панель цвета клетки" aria-controls="color-panel"><span data-icon="eye"></span></button>
               <button class="icon-button" id="edit-symbols" type="button" aria-pressed="false" title="Удалять обозначения" aria-label="Удалять обозначения"><span data-icon="trash"></span></button>
               <button class="icon-button add-item" id="add-symbol" type="button" title="Добавить обозначение" aria-label="Добавить обозначение"><span data-icon="plus"></span></button>
             </div>
-          </div>
-          <div class="segmented" role="group" aria-label="Группа обозначений" id="symbol-tabs">
-            <button type="button" data-category="basic" aria-pressed="true">Основные</button>
-            <button type="button" data-category="cables" aria-pressed="false">Косы</button>
-            <button type="button" data-category="mine" aria-pressed="false">Мои</button>
           </div>
           <div id="symbol-palette" class="symbol-palette" aria-label="Символы и фрагменты"></div>
           <div class="palette-footer">
@@ -70,15 +70,15 @@
         <section class="panel-section color-section" id="color-panel">
           <div class="section-heading">
             <span class="section-icon" data-icon="palette"></span><h2>Цвет клетки</h2>
+            <span class="color-value" id="color-value">Без заливки</span>
             <div class="section-actions">
               <button class="icon-button" id="eyedropper" type="button" title="Добавить цвет клетки пипеткой (I)" aria-label="Пипетка" aria-pressed="false"><span data-icon="pipette"></span></button>
               <button class="icon-button" id="edit-colors" type="button" aria-pressed="false" title="Удалять цвета" aria-label="Удалять цвета"><span data-icon="trash"></span></button>
               <button class="icon-button add-item" id="add-color" type="button" title="Добавить цвет" aria-label="Добавить цвет"><span data-icon="plus"></span></button>
             </div>
           </div>
-          <div class="swatches" id="colors" aria-label="Цвета"></div>
-          <div class="palette-footer">
-            <span class="color-value" id="color-value">Без заливки</span>
+          <div class="color-controls">
+            <div class="swatches" id="colors" aria-label="Цвета"></div>
             <label class="switch-label"><span>Наносить цвет</span><input id="apply-color" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
           </div>
         </section>
@@ -110,8 +110,8 @@
             <button type="button" class="button secondary" id="insert-before"></button>
             <button type="button" class="button secondary" id="insert-after"></button>
           </div>
-          <button type="button" class="button primary" id="fill-selection"><span data-icon="fill"></span>Заполнить символом</button>
-          <button type="button" class="button secondary" id="save-block"><span data-icon="plus"></span>В «Мои»</button>
+          <button type="button" class="button primary" id="fill-selection"><span data-icon="fill"></span><span id="fill-selection-label">Заполнить символом</span></button>
+          <button type="button" class="button secondary" id="save-block" title="Сохранить фрагмент в «Пользовательские»"><span data-icon="plus"></span>Сохранить фрагмент</button>
           <div class="copy-selection" id="copy-selection" hidden>
             <div class="field select-field">
               <select id="copy-content" aria-label="Что копировать">
@@ -310,6 +310,7 @@
     <ol class="help-list">
       <li>Выберите символ, цвет или оба и проведите кистью по ряду или столбцу. Ластик тоже работает в одном ряду или столбце за мазок. Пока кнопка зажата, можно удлинить или укоротить мазок. Счётчик учитывает все клетки мазка. Отпустите кнопку, чтобы применить мазок.</li>
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
+      <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
       <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
       <li>Нажмите на номер ряда или петли, чтобы вставить рядом пустой ряд (выше или ниже) либо столбец (слева или справа).</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>

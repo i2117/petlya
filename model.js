@@ -296,6 +296,20 @@ const ChartModel = (() => {
     return true;
   }
 
+  function fillColor(chart, { top, bottom, left, right }, color) {
+    let changed = false;
+    for (let row = top; row <= bottom; row++) {
+      const line = chart.cells[row];
+      for (let col = left; col <= right; col++) {
+        if (line[col].color !== color) {
+          line[col] = { ...line[col], color };
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
   function paint(chart, point, mode, definition, color, applySymbol, applyColor) {
     const { row, col } = point;
     if (mode === "erase") {
@@ -308,26 +322,16 @@ const ChartModel = (() => {
     const width = widthOf(stamp);
     const height = heightOf(stamp);
     if (col + width > chart.cols || row + height > chart.rows) return false;
-    let changed = Boolean(stamp && placeSymbol(chart, row, col, stamp));
-    if (applyColor) {
-      for (let dy = 0; dy < height; dy++) {
-        const line = chart.cells[row + dy];
-        for (let dx = 0; dx < width; dx++) {
-          const index = col + dx;
-          if (line[index].color !== color) {
-            line[index] = { ...line[index], color };
-            changed = true;
-          }
-        }
-      }
-    }
-    return changed;
+    const stamped = Boolean(stamp && placeSymbol(chart, row, col, stamp));
+    const colored = applyColor && fillColor(chart, { top: row, bottom: row + height - 1, left: col, right: col + width - 1 }, color);
+    return stamped || Boolean(colored);
   }
 
-  function fillSymbol(chart, rect, definition) {
+  function fillArea(chart, rect, definition, color, applyColor) {
+    let changed = Boolean(applyColor && fillColor(chart, rect, color));
+    if (!definition) return changed;
     const width = widthOf(definition);
     const height = heightOf(definition);
-    let changed = false;
     for (let row = rect.top; row + height - 1 <= rect.bottom; row += height) {
       for (let col = rect.left; col + width - 1 <= rect.right; col += width) {
         if (placeSymbol(chart, row, col, definition)) changed = true;
@@ -470,5 +474,5 @@ const ChartModel = (() => {
     return [...builtinList, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
-  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillSymbol, resize, insertLine, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
+  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
 })();
