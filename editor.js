@@ -1120,6 +1120,34 @@
     setZoom(100);
   });
   byId("help").addEventListener("click", () => byId("help-dialog").showModal());
+  let knitTools;
+  function openKnitTool(button, open) {
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const tools = await (knitTools ??= import("./knit-preview.mjs?v=1")
+          .then(({ setup }) => setup((next) => {
+            replaceChart(next);
+            setZoom(100);
+            notify("Схема открыта. К предыдущей можно вернуться через «Отменить».");
+          }))
+          .catch((error) => {
+            knitTools = undefined;
+            throw error;
+          }));
+        button.disabled = false;
+        if (document.activeElement === document.body) button.focus();
+        if (!document.querySelector("dialog[open]")) open(tools);
+      } catch {
+        notify("Не удалось открыть предпросмотр или коллекцию. Попробуйте ещё раз.");
+      } finally {
+        button.disabled = false;
+        if (document.activeElement === document.body && !document.querySelector("dialog[open]")) button.focus();
+      }
+    });
+  }
+  openKnitTool(byId("open-patterns"), (tools) => tools.openPatterns());
+  openKnitTool(byId("open-knit-preview"), (tools) => tools.openPreview(chart, selection));
   byId("open-project").addEventListener("click", () => byId("import-file").click());
   byId("import-file").addEventListener("change", async (event) => {
     const file = event.target.files[0];

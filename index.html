@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <script defer src="model.js?v=7"></script>
   <script defer src="drawing.js?v=7"></script>
-  <script defer src="editor.js?v=8"></script>
+  <script defer src="editor.js?v=9"></script>
 </head>
 <body>
   <header class="app-header">
@@ -34,6 +34,10 @@
       <div class="document-name">
         <h1><input id="project-name" aria-label="Название схемы" maxlength="80" value="Ажурные ромбы" spellcheck="false"></h1>
         <button id="rename" class="icon-button rename" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
+      </div>
+      <div class="document-feature-actions">
+        <button id="open-patterns" class="button secondary" type="button"><span data-icon="list"></span>Коллекция схем</button>
+        <button id="open-knit-preview" class="button secondary" type="button"><span data-icon="image"></span>Предпросмотр</button>
       </div>
       <div class="document-actions">
         <span class="save-status" id="save-status"><span data-icon="check-circle"></span><span id="save-message">Сохранено на устройстве</span></span>
@@ -169,6 +173,57 @@
       </aside>
     </div>
   </main>
+
+  <dialog id="patterns-dialog" aria-labelledby="patterns-title">
+    <div class="dialog-heading"><h2 id="patterns-title">Коллекция схем</h2><button class="icon-button" type="button" data-close="patterns-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+    <ul id="pattern-list" class="pattern-list"></ul>
+  </dialog>
+
+  <dialog id="knit-preview-dialog" aria-labelledby="knit-preview-title">
+    <div class="dialog-heading"><h2 id="knit-preview-title">Предпросмотр вязки</h2><button class="icon-button" type="button" data-close="knit-preview-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+    <div class="knit-preview-layout">
+      <figure class="knit-preview-figure">
+        <canvas id="knit-preview-image" width="512" height="512" role="img" aria-label="Визуализация вязаного узора"></canvas>
+      </figure>
+      <div class="knit-preview-controls">
+        <label class="field select-field">Изделие
+          <select id="knit-preview-shape">
+            <option value="swatch">Образец</option>
+            <option value="scarf">Шарф</option>
+            <option value="hat">Шапка</option>
+            <option value="sweater">Свитер</option>
+          </select>
+        </label>
+        <label class="field select-field">Участок схемы
+          <select id="knit-preview-region">
+            <option value="chart">Вся схема</option>
+            <option value="repeat">Раппорт</option>
+            <option value="selection">Выделение</option>
+          </select>
+        </label>
+        <label class="field select-field" id="knit-preview-even-field">Изнаночные ряды
+          <select id="knit-preview-even">
+            <option value="stockinette">Все изнаночные</option>
+            <option value="pattern">По рисунку</option>
+          </select>
+        </label>
+        <label class="field knit-yarn-color">Цвет пряжи<input id="knit-preview-color" type="color" value="#ab80ac"></label>
+        <label class="switch-label"><span>Цвета клеток как пряжа</span><input id="knit-preview-chart-colors" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+        <p id="knit-preview-notes" class="dialog-note" hidden></p>
+      </div>
+    </div>
+    <div class="knit-ai">
+      <div class="knit-ai-actions">
+        <button id="knit-ai-generate" class="button primary" type="button">Сгенерировать фотореалистичный эскиз</button>
+        <button id="knit-ai-cancel" class="button secondary" type="button" hidden>Отменить</button>
+      </div>
+      <p id="knit-ai-note" class="dialog-note"></p>
+      <p id="knit-ai-status" class="dialog-note" role="status"></p>
+      <figure id="knit-ai-result" class="knit-preview-figure knit-ai-result" hidden>
+        <img id="knit-ai-image" alt="Сгенерированный эскиз изделия" width="512" height="512">
+      </figure>
+    </div>
+  </dialog>
 
   <dialog id="color-dialog" aria-labelledby="color-title">
     <form method="dialog" id="color-form">
