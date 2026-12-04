@@ -49,12 +49,17 @@ const ChartModel = (() => {
     { id: `cable-${width}-left`, label: `Коса ${width / 2} × ${width / 2} влево`, width, mirror: `cable-${width}-right`, direction: "left" },
     { id: `cable-${width}-right`, label: `Коса ${width / 2} × ${width / 2} вправо`, width, mirror: `cable-${width}-left`, direction: "right" },
   ]);
-  const attachedCables = Array.from({ length: 12 }, (_, index) => ({
-    id: `cable-image-${index + 1}`,
-    label: "",
-    category: "cables",
-    image: `stitches/cable-${String(index + 1).padStart(2, "0")}.png`,
-  }));
+  const attachedCables = Array.from({ length: 18 }, (_, index) => {
+    const number = index + 1;
+    const monochrome = number >= 13;
+    return {
+      id: `cable-image-${number}`,
+      label: monochrome ? `Коса ${number}` : "",
+      category: "cables",
+      image: `stitches/cable-${String(number).padStart(2, "0")}.png`,
+      monochrome,
+    };
+  });
   const symbolList = [...basicSymbols, ...sheetSymbols, ...attachedCables];
   const builtinList = [...symbolList, ...legacyBasics, ...legacyCables];
   const builtins = Object.fromEntries(builtinList.map((symbol) => [symbol.id, symbol]));

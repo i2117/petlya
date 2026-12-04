@@ -119,7 +119,7 @@ const ChartDrawing = (() => {
     if (!image.complete || !image.naturalWidth) return;
     if (!definition.crop) {
       ctx.imageSmoothingEnabled = !definition.image.startsWith("stitches/");
-      ctx.drawImage(image, 0, 0, width, height);
+      ctx.drawImage(definition.monochrome ? stencilFor(image, ink) : image, 0, 0, width, height);
       return;
     }
     ctx.imageSmoothingEnabled = true;
