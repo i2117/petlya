@@ -91,6 +91,10 @@ h1, h2, p { margin: 0; }
 .symbol-button, .swatch { display: grid; place-items: center; flex: 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .symbol-button { width: 36px; height: 36px; }
 .symbol-button[data-block] { width: 63px; }
+.symbol-button[draggable="true"] { cursor: grab; }
+.symbol-button[data-dragging] { cursor: grabbing; opacity: .45; }
+.symbol-button[data-drop="before"] { box-shadow: -3px 0 var(--accent); }
+.symbol-button[data-drop="after"] { box-shadow: 3px 0 var(--accent); }
 .symbol-button:hover { background: #f9f6fe; border-color: #d8c8f2; }
 .symbol-button[aria-pressed="true"] { background: var(--accent-soft); border-color: #ad91e3; }
 .symbol-palette[data-editing] .symbol-button:hover, .swatches[data-editing] .swatch:not(:disabled):hover { border-color: #a33153; }

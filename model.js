@@ -49,7 +49,7 @@ const ChartModel = (() => {
     { id: `cable-${width}-left`, label: `Коса ${width / 2} × ${width / 2} влево`, width, mirror: `cable-${width}-right`, direction: "left" },
     { id: `cable-${width}-right`, label: `Коса ${width / 2} × ${width / 2} вправо`, width, mirror: `cable-${width}-left`, direction: "right" },
   ]);
-  const attachedCables = Array.from({ length: 18 }, (_, index) => {
+  const attachedCables = Array.from({ length: 19 }, (_, index) => {
     const number = index + 1;
     const monochrome = number >= 13;
     return {

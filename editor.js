@@ -12,7 +12,7 @@
   ];
   const hints = {
     brush: "Проведите по ряду или столбцу и отпустите кнопку.",
-    erase: "Проведите по клеткам, которые нужно очистить.",
+    erase: "Проведите ластиком по ряду или столбцу и отпустите кнопку.",
     select: "Проведите от одного угла участка до другого.",
     repeat: "Проведите от одного угла раппорта до другого.",
     pan: "Перетащите схему, чтобы увидеть другие клетки.",
@@ -26,6 +26,7 @@
   const base = document.createElement("canvas");
   const baseCtx = base.getContext("2d");
   const projectName = byId("project-name");
+  const symbolPalette = byId("symbol-palette");
   const undo = [];
   const redo = [];
   const storage = await openStorage();
@@ -37,6 +38,8 @@
   let category = "basic";
   let symbol = visibleSymbols()[0]?.id ?? "";
   let editingSymbols = false;
+  let draggedTile = null;
+  let dropTarget = null;
   let editingColors = false;
   let activeBlock = null;
   let color = null;
@@ -109,7 +112,7 @@
   }
 
   async function readLibrary() {
-    const defaults = { colors: defaultColors, symbols: [], blocks: [], hiddenSymbols: [], showColors: true };
+    const defaults = { colors: defaultColors, symbols: [], blocks: [], hiddenSymbols: [], symbolOrder: {}, showColors: true };
     try {
       const data = await storage.read(libraryKey);
       if (!data) return defaults;
@@ -121,7 +124,16 @@
         const block = M.loadBlock(item);
         return block && typeof item.id === "string" ? [{ ...block, id: item.id }] : [];
       }) : [];
-      return { colors, symbols, blocks, hiddenSymbols: Array.isArray(data.hiddenSymbols) ? data.hiddenSymbols : [], showColors: data.showColors !== false };
+      const symbolOrder = {};
+      for (const group of ["basic", "cables", "mine"]) {
+        const order = data.symbolOrder?.[group];
+        if (Array.isArray(order)) symbolOrder[group] = order.filter((id) => typeof id === "string");
+      }
+      return {
+        colors, symbols, blocks, symbolOrder,
+        hiddenSymbols: Array.isArray(data.hiddenSymbols) ? data.hiddenSymbols : [],
+        showColors: data.showColors !== false,
+      };
     } catch {
       return defaults;
     }
@@ -202,25 +214,35 @@
     const label = editingSymbols ? `Удалить: ${baseLabel}` : baseLabel;
     button.title = label;
     button.setAttribute("aria-label", label);
+    button.draggable = !editingSymbols;
+    if (button.draggable) button.setAttribute("aria-keyshortcuts", "Shift+ArrowLeft Shift+ArrowRight");
     button.toggleAttribute("data-removing", editingSymbols);
     button.append(isBlock ? D.blockCanvas(item) : D.symbolCanvas(item, 28, 28));
     return button;
   }
 
+  function paletteTileId(tile) {
+    return tile.dataset.symbol ?? tile.dataset.block;
+  }
+
   function renderSymbols() {
-    const palette = byId("symbol-palette");
-    palette.dataset.category = category;
-    palette.toggleAttribute("data-editing", editingSymbols);
+    endPaletteDrag();
+    symbolPalette.dataset.category = category;
+    symbolPalette.toggleAttribute("data-editing", editingSymbols);
     const choices = visibleSymbols().filter((item) => item.category === category);
     const buttons = choices.map((item) => paletteTile(item));
     if (category === "mine") buttons.push(...library.blocks.map((item) => paletteTile(item, true)));
+    const order = library.symbolOrder[category] ?? [];
+    const ranks = new Map(order.map((id, index) => [id, index]));
+    const rank = (tile) => ranks.get(paletteTileId(tile)) ?? order.length;
+    buttons.sort((first, second) => rank(first) - rank(second));
     if (!buttons.length) {
       const empty = document.createElement("span");
       empty.className = "empty-palette";
       empty.textContent = category === "mine" ? "Добавьте изображение или сохраните выделенный участок." : "Добавьте обозначение.";
       buttons.push(empty);
     }
-    palette.replaceChildren(...buttons);
+    symbolPalette.replaceChildren(...buttons);
     for (const tab of byId("symbol-tabs").children) {
       tab.setAttribute("aria-pressed", String(tab.dataset.category === category));
     }
@@ -229,7 +251,7 @@
   }
 
   function updateSymbolCaption() {
-    for (const button of byId("symbol-palette").querySelectorAll("button")) {
+    for (const button of symbolPalette.querySelectorAll("button")) {
       const pressed = button.dataset.symbol ? button.dataset.symbol === symbol && mode !== "paste"
         : button.dataset.block === activeBlock && mode === "paste";
       button.setAttribute("aria-pressed", String(pressed));
@@ -238,6 +260,25 @@
     byId("symbol-caption").textContent = editingSymbols ? "Нажмите на элемент, чтобы удалить его из палитры."
       : mode === "paste" && block ? blockLabel(block)
       : active?.category === category ? active.label : "";
+  }
+
+  function clearPaletteDrop() {
+    dropTarget?.removeAttribute("data-drop");
+    dropTarget = null;
+  }
+
+  function endPaletteDrag() {
+    draggedTile?.removeAttribute("data-dragging");
+    draggedTile = null;
+    clearPaletteDrop();
+  }
+
+  function movePaletteTile(tile, target, after) {
+    const reference = after ? target.nextElementSibling : target;
+    if (tile === reference || tile.nextElementSibling === reference) return;
+    symbolPalette.insertBefore(tile, reference);
+    library.symbolOrder[category] = Array.from(symbolPalette.children, paletteTileId);
+    saveLibrary();
   }
 
   function renderColors() {
@@ -452,7 +493,7 @@
       canvas.style.width = `${view.width}px`;
       canvas.style.height = `${view.height}px`;
       baseCtx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
-      const displayedChart = gesture?.type === "brush" ? brushPreview(gesture) : chart;
+      const displayedChart = gesture?.type === "stroke" ? strokePreview(gesture) : chart;
       D.drawChart(baseCtx, displayedChart, layout, view);
       baseDirty = false;
     }
@@ -693,23 +734,23 @@
     if (M.eraseBlock(chart, selection)) commit(previous);
   }
 
-  function startBrush(point, event) {
-    const definition = applySymbol ? activeSymbol() : null;
+  function startStroke(tool, point, event) {
+    const definition = tool === "brush" && applySymbol ? activeSymbol() : null;
     const stroke = {
-      type: "brush", pointer: event?.pointerId, start: point, axis: null,
+      type: "stroke", tool, pointer: event?.pointerId, start: point, axis: null,
       clientX: event?.clientX, clientY: event?.clientY,
-      definition, color, applyColor, width: M.widthOf(definition), height: M.heightOf(definition),
+      definition, color, applyColor: tool === "brush" && applyColor, width: M.widthOf(definition), height: M.heightOf(definition),
     };
-    updateBrush(stroke, point);
+    updateStroke(stroke, point);
     return stroke;
   }
 
-  function updateBrush(stroke, cell, event) {
+  function updateStroke(stroke, cell, event) {
     const { start, width, height } = stroke;
     const point = event && width === 1 && height === 1 ? constrainStroke(stroke, cell, event) : start;
     if (point.row === stroke.end?.row && point.col === stroke.end?.col) return point;
     stroke.end = point;
-    const enabled = Boolean(stroke.definition || stroke.applyColor);
+    const enabled = stroke.tool === "erase" || Boolean(stroke.definition || stroke.applyColor);
     const fits = start.col + width <= chart.cols && start.row + height <= chart.rows;
     stroke.area = enabled && fits ? M.bounds(start, { row: point.row + height - 1, col: point.col + width - 1 }) : null;
     stroke.preview = null;
@@ -718,7 +759,7 @@
     return point;
   }
 
-  function brushPreview(stroke) {
+  function strokePreview(stroke) {
     if (!stroke.area) return chart;
     if (stroke.preview) return stroke.preview;
     const next = M.cloneChart(chart);
@@ -726,41 +767,19 @@
     let changed = false;
     for (let row = top; row <= bottom; row += stroke.height) {
       for (let col = left; col <= right; col += stroke.width) {
-        if (M.paint(next, { row, col }, "brush", stroke.definition, stroke.color, true, stroke.applyColor)) changed = true;
+        if (M.paint(next, { row, col }, stroke.tool, stroke.definition, stroke.color, true, stroke.applyColor)) changed = true;
       }
     }
     stroke.preview = changed ? next : chart;
     return stroke.preview;
   }
 
-  function commitBrush(stroke) {
-    const next = brushPreview(stroke);
+  function commitStroke(stroke) {
+    const next = strokePreview(stroke);
     if (next === chart) return;
     const previous = chart;
     chart = next;
     commit(previous);
-  }
-
-  function eraseAt(point) {
-    if (M.paint(chart, point, "erase")) {
-      gesture.changed = true;
-      invalidate();
-    }
-  }
-
-  function eraseLine(first, last) {
-    let { col, row } = first;
-    const dx = Math.abs(last.col - col);
-    const dy = -Math.abs(last.row - row);
-    const stepX = col < last.col ? 1 : -1;
-    const stepY = row < last.row ? 1 : -1;
-    let error = dx + dy;
-    while (col !== last.col || row !== last.row) {
-      const twice = 2 * error;
-      if (twice >= dy) { error += dy; col += stepX; }
-      if (twice <= dx) { error += dx; row += stepY; }
-      eraseAt({ row, col });
-    }
   }
 
   function constrainStroke(stroke, cell, event) {
@@ -804,13 +823,8 @@
       selectedAxis = null;
       if (mode === "select") selection = M.bounds(point, point);
       updateTools();
-    } else if (mode === "brush") {
-      gesture = startBrush(point, event);
-    } else if (mode === "erase") {
-      gesture = {
-        type: "erase", pointer: event.pointerId, before: M.cloneChart(chart), last: point, changed: false,
-      };
-      eraseAt(point);
+    } else if (mode === "brush" || mode === "erase") {
+      gesture = startStroke(mode, point, event);
     }
     if (gesture) canvas.setPointerCapture(event.pointerId);
     if (point) cursor = point;
@@ -829,14 +843,10 @@
     keyboard = false;
     if (!gesture && strokeFeedback) strokeFeedback.highlighted = false;
     const cell = pointerCell(event, Boolean(gesture));
-    const point = gesture?.type === "brush" ? updateBrush(gesture, cell, event) : cell;
+    const point = gesture?.type === "stroke" ? updateStroke(gesture, cell, event) : cell;
     hover = point;
     if (point) {
       cursor = point;
-      if (gesture?.type === "erase") {
-        eraseLine(gesture.last, point);
-        gesture.last = point;
-      }
       if (gesture?.type === "select") selection = M.bounds(selectionStart, point);
     }
     requestPaint();
@@ -847,16 +857,15 @@
     const complete = gesture;
     gesture = null;
     canvas.removeAttribute("data-panning");
-    if (complete.type === "brush") {
+    if (complete.type === "stroke") {
       if (cancelled) {
         strokeFeedback = null;
         invalidate();
       } else {
-        updateBrush(complete, pointerCell(event, true), event);
-        commitBrush(complete);
+        updateStroke(complete, pointerCell(event, true), event);
+        commitStroke(complete);
       }
     }
-    if (complete.type === "erase" && complete.changed) commit(complete.before);
     if (complete.type === "repeat" && !cancelled) {
       setRepeat(M.bounds(selectionStart, pointerCell(event, true)));
     }
@@ -916,11 +925,8 @@
       pasteAt(cursor);
     } else if (mode === "sample") {
       addColor(chart.cells[cursor.row][cursor.col].color);
-    } else if (mode === "brush") {
-      commitBrush(startBrush(cursor));
-    } else if (mode === "erase") {
-      const previous = M.cloneChart(chart);
-      if (M.paint(chart, cursor, "erase")) commit(previous);
+    } else if (mode === "brush" || mode === "erase") {
+      commitStroke(startStroke(mode, cursor));
     }
     requestPaint();
   }
@@ -986,11 +992,58 @@
     renderSymbols();
   });
   byId("edit-symbols").addEventListener("click", () => { editingSymbols = !editingSymbols; renderSymbols(); });
-  byId("symbol-palette").addEventListener("click", (event) => {
+  symbolPalette.addEventListener("dragstart", (event) => {
+    const tile = event.target.closest(".symbol-button");
+    if (!tile?.draggable || gesture) {
+      event.preventDefault();
+      return;
+    }
+    draggedTile = tile;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", paletteTileId(tile));
+    tile.setAttribute("data-dragging", "");
+  });
+  symbolPalette.addEventListener("dragover", (event) => {
+    if (!draggedTile) return;
+    const target = event.target.closest(".symbol-button");
+    if (dropTarget !== target) clearPaletteDrop();
+    if (!target || target === draggedTile) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const { left, width } = target.getBoundingClientRect();
+    dropTarget = target;
+    dropTarget.dataset.drop = event.clientX >= left + width / 2 ? "after" : "before";
+  });
+  symbolPalette.addEventListener("dragleave", (event) => {
+    if (!symbolPalette.contains(event.relatedTarget)) clearPaletteDrop();
+  });
+  symbolPalette.addEventListener("drop", (event) => {
+    if (!draggedTile || !dropTarget?.contains(event.target)) return;
+    event.preventDefault();
+    movePaletteTile(draggedTile, dropTarget, dropTarget.dataset.drop === "after");
+    endPaletteDrag();
+  });
+  symbolPalette.addEventListener("dragend", endPaletteDrag);
+  symbolPalette.addEventListener("keydown", (event) => {
+    if (editingSymbols || gesture || event.ctrlKey || event.altKey || event.metaKey || !event.shiftKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const tile = event.target.closest(".symbol-button");
+    if (!tile) return;
+    event.preventDefault();
+    const after = event.key === "ArrowRight";
+    const target = after ? tile.nextElementSibling : tile.previousElementSibling;
+    if (target) {
+      movePaletteTile(tile, target, after);
+      tile.focus();
+    }
+  });
+  symbolPalette.addEventListener("click", (event) => {
     const button = event.target.closest("[data-symbol], [data-block]");
     if (!button) return;
     const { symbol: id, block: fragment } = button.dataset;
     if (editingSymbols) {
+      const order = library.symbolOrder[category];
+      if (order) library.symbolOrder[category] = order.filter((item) => item !== paletteTileId(button));
       if (fragment) {
         library.blocks = library.blocks.filter((item) => item.id !== fragment);
         if (activeBlock === fragment) {
