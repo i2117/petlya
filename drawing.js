@@ -574,27 +574,6 @@ const ChartDrawing = (() => {
     drawRowNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
   }
 
-  function highlightStroke(ctx, layout, view, stamps) {
-    if (!stamps.length) return;
-    const { x, y, cell } = layout;
-    ctx.save();
-    ctx.beginPath();
-    for (const { row, col, width, height } of stamps) {
-      const left = x + col * cell;
-      const top = y + row * cell;
-      const w = width * cell;
-      const h = height * cell;
-      if (left + w <= view.x || top + h <= view.y || left >= view.x + view.width || top >= view.y + view.height) continue;
-      ctx.rect(left + 1, top + 1, w - 2, h - 2);
-    }
-    ctx.fillStyle = "#8d62ce45";
-    ctx.strokeStyle = "#7045b7";
-    ctx.lineWidth = 1.35;
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
   function highlight(ctx, layout, rect, variant = "hover") {
     if (!rect) return;
     const { x, y, cell } = layout;
@@ -603,9 +582,10 @@ const ChartDrawing = (() => {
     const width = (rect.right - rect.left + 1) * cell - 1;
     const height = (rect.bottom - rect.top + 1) * cell - 1;
     const invalid = variant === "invalid";
+    const stroke = variant === "stroke";
     ctx.save();
-    ctx.fillStyle = invalid ? "#b7395b26" : "#7852c72b";
-    ctx.strokeStyle = invalid ? "#a33153" : "#6842c2";
+    ctx.fillStyle = invalid ? "#b7395b26" : stroke ? "#8d62ce45" : "#7852c72b";
+    ctx.strokeStyle = invalid ? "#a33153" : stroke ? "#7045b7" : "#6842c2";
     ctx.lineWidth = variant === "hover" ? 1.25 : 1.65;
     if (variant === "selection" || variant === "paste") ctx.setLineDash([5, 3]);
     ctx.fillRect(left, top, width, height);
@@ -672,5 +652,5 @@ const ChartDrawing = (() => {
     return canvas;
   }
 
-  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, rulerPositions, numberingHit, drawChart, drawNumbering, highlightAxes, highlightStroke, highlight, exportCanvas };
+  return { icon, symbolCanvas, blockCanvas, watchImages, metrics, rowNumber, rulerPositions, numberingHit, drawChart, drawNumbering, highlightAxes, highlight, exportCanvas };
 })();

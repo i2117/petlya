@@ -158,6 +158,10 @@ h1, h2, p { margin: 0; }
 .select-field { position: relative; margin-bottom: 0; }
 .select-field select { appearance: none; padding-right: 27px; font-size: .875rem; cursor: pointer; }
 .select-field::after { content: ""; position: absolute; right: 11px; bottom: 16px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+.copy-selection { display: flex; align-items: center; gap: 5px; }
+.copy-selection .select-field { margin-bottom: 0; }
+.copy-selection select { min-height: 34px; padding-block: 4px; }
+.copy-selection .select-field::after { bottom: 14px; }
 .dimension-actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .dimension-actions .button { padding-inline: 6px; min-height: 36px; }
 .edge-button { border-color: var(--line); }

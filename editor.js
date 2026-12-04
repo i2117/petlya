@@ -11,7 +11,7 @@
     ["#f1c9d9", "Розовый"], ["#edb19b", "Персиковый"], ["#f5dca1", "Медовый"], ["#c4dfcc", "Шалфейный"], ["#afcfe8", "Голубой"],
   ];
   const hints = {
-    brush: "Выберите символ или цвет и проведите по клеткам.",
+    brush: "Проведите по ряду или столбцу и отпустите кнопку.",
     erase: "Проведите по клеткам, которые нужно очистить.",
     select: "Проведите от одного угла участка до другого.",
     repeat: "Проведите от одного угла раппорта до другого.",
@@ -63,7 +63,6 @@
   const countPlural = new Intl.PluralRules("ru");
   const countFormat = new Intl.NumberFormat("ru");
   const stitchForms = { one: "петля", few: "петли", many: "петель", other: "петли" };
-  const symbolForms = { one: "символ", few: "символа", many: "символов", other: "символа" };
   let toastTimer;
 
   async function openStorage() {
@@ -321,7 +320,8 @@
     byId("zoom-out").disabled = zoom <= 40;
     byId("zoom-in").disabled = zoom >= 200;
     const selecting = mode === "select";
-    byId("copy").hidden = !selecting;
+    byId("copy-selection").hidden = !selecting;
+    byId("copy-content").disabled = !selection;
     byId("copy").disabled = !selection;
     byId("fill-selection").hidden = !selecting;
     byId("delete-selection").hidden = !selecting;
@@ -341,7 +341,11 @@
     byId("selection-actions").hidden = mode !== "select" && mode !== "paste";
     canvas.dataset.mode = mode;
     const stamp = mode === "brush" && applySymbol && (M.widthOf(definition) > 1 || M.heightOf(definition) > 1);
-    byId("tool-message").textContent = stamp ? "Укажите левую верхнюю клетку для обозначения." : hints[mode];
+    let hint = hints[mode];
+    if (stamp) hint = "Укажите левую верхнюю клетку для обозначения.";
+    if (mode === "paste" && block?.content === "symbols") hint = "Укажите левую верхнюю клетку для вставки символов.";
+    if (mode === "paste" && block?.content === "colors") hint = "Укажите левую верхнюю клетку для вставки цвета.";
+    byId("tool-message").textContent = hint;
     updateSymbolCaption();
   }
 
@@ -408,8 +412,9 @@
     const counter = byId("stroke-count");
     counter.hidden = !strokeFeedback;
     if (!strokeFeedback) return;
-    const count = strokeFeedback.stamps.length;
-    const text = `${countFormat.format(count)} ${symbolForms[countPlural.select(count)]} за мазок`;
+    const { area } = strokeFeedback;
+    const count = area ? (area.bottom - area.top + 1) * (area.right - area.left + 1) : 0;
+    const text = `${countFormat.format(count)} ${stitchForms[countPlural.select(count)]} за мазок`;
     if (counter.textContent !== text) counter.textContent = text;
   }
 
@@ -435,7 +440,8 @@
       canvas.style.width = `${view.width}px`;
       canvas.style.height = `${view.height}px`;
       baseCtx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
-      D.drawChart(baseCtx, chart, layout, view);
+      const displayedChart = gesture?.type === "brush" ? brushPreview(gesture) : chart;
+      D.drawChart(baseCtx, displayedChart, layout, view);
       baseDirty = false;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -446,7 +452,7 @@
     canvas.toggleAttribute("data-over-number", Boolean(overNumber));
     const point = gesture?.type === "pan" ? null : hover ?? (keyboard && document.activeElement === canvas ? cursor : null);
     D.highlightAxes(ctx, layout, point);
-    if (strokeFeedback?.highlighted) D.highlightStroke(ctx, layout, view, strokeFeedback.stamps);
+    if (strokeFeedback?.highlighted) D.highlight(ctx, layout, strokeFeedback.area, "stroke");
     if (selection && mode === "select") D.highlight(ctx, layout, selection, "selection");
     if (selectionStart && mode === "repeat") {
       D.highlight(ctx, layout, M.bounds(selectionStart, hover ?? cursor), "selection");
@@ -621,7 +627,7 @@
 
   function copySelection() {
     if (!selection) return;
-    useBlock(M.copyBlock(chart, selection));
+    useBlock(M.copyBlock(chart, selection, byId("copy-content").value));
     notify(`Скопировано: ${block.cells[0].length} × ${block.cells.length}`);
   }
 
@@ -655,19 +661,62 @@
     if (M.eraseBlock(chart, selection)) commit(previous);
   }
 
-  function recordStrokeStamp(point, definition) {
-    if (!strokeFeedback) return;
-    strokeFeedback.stamps.push({ ...point, width: M.widthOf(definition), height: M.heightOf(definition) });
+  function startBrush(point, event) {
+    const definition = applySymbol ? activeSymbol() : null;
+    const stroke = {
+      type: "brush", pointer: event?.pointerId, start: point, axis: null,
+      clientX: event?.clientX, clientY: event?.clientY,
+      definition, color, applyColor, width: M.widthOf(definition), height: M.heightOf(definition),
+    };
+    updateBrush(stroke, point);
+    return stroke;
   }
 
-  function brushAt(point) {
-    if (M.paint(chart, point, mode, activeSymbol(), color, applySymbol, applyColor, recordStrokeStamp)) {
+  function updateBrush(stroke, cell, event) {
+    const { start, width, height } = stroke;
+    const point = event && width === 1 && height === 1 ? constrainStroke(stroke, cell, event) : start;
+    if (point.row === stroke.end?.row && point.col === stroke.end?.col) return point;
+    stroke.end = point;
+    const enabled = Boolean(stroke.definition || stroke.applyColor);
+    const fits = start.col + width <= chart.cols && start.row + height <= chart.rows;
+    stroke.area = enabled && fits ? M.bounds(start, { row: point.row + height - 1, col: point.col + width - 1 }) : null;
+    stroke.preview = null;
+    strokeFeedback = enabled ? { area: stroke.area, highlighted: true } : null;
+    invalidate();
+    return point;
+  }
+
+  function brushPreview(stroke) {
+    if (!stroke.area) return chart;
+    if (stroke.preview) return stroke.preview;
+    const next = M.cloneChart(chart);
+    const { top, bottom, left, right } = stroke.area;
+    let changed = false;
+    for (let row = top; row <= bottom; row += stroke.height) {
+      for (let col = left; col <= right; col += stroke.width) {
+        if (M.paint(next, { row, col }, "brush", stroke.definition, stroke.color, true, stroke.applyColor)) changed = true;
+      }
+    }
+    stroke.preview = changed ? next : chart;
+    return stroke.preview;
+  }
+
+  function commitBrush(stroke) {
+    const next = brushPreview(stroke);
+    if (next === chart) return;
+    const previous = chart;
+    chart = next;
+    commit(previous);
+  }
+
+  function eraseAt(point) {
+    if (M.paint(chart, point, "erase")) {
       gesture.changed = true;
       invalidate();
     }
   }
 
-  function brushLine(first, last) {
+  function eraseLine(first, last) {
     let { col, row } = first;
     const dx = Math.abs(last.col - col);
     const dy = -Math.abs(last.row - row);
@@ -678,7 +727,7 @@
       const twice = 2 * error;
       if (twice >= dy) { error += dy; col += stepX; }
       if (twice <= dx) { error += dx; row += stepY; }
-      brushAt({ row, col });
+      eraseAt({ row, col });
     }
   }
 
@@ -686,8 +735,8 @@
     const { start } = stroke;
     if (!stroke.axis) {
       if (cell.row === start.row && cell.col === start.col) return cell;
-      const horizontal = Math.abs(event.clientX - start.clientX);
-      const vertical = Math.abs(event.clientY - start.clientY);
+      const horizontal = Math.abs(event.clientX - stroke.clientX);
+      const vertical = Math.abs(event.clientY - stroke.clientY);
       stroke.axis = horizontal >= vertical ? "row" : "column";
     }
     return stroke.axis === "row" ? { row: start.row, col: cell.col } : { row: cell.row, col: start.col };
@@ -721,15 +770,13 @@
       selectionStart = point;
       if (mode === "select") selection = M.bounds(point, point);
       updateTools();
-    } else {
-      const drawingSymbols = mode === "brush" && applySymbol && activeSymbol();
+    } else if (mode === "brush") {
+      gesture = startBrush(point, event);
+    } else if (mode === "erase") {
       gesture = {
-        type: "stroke", pointer: event.pointerId, before: M.cloneChart(chart), last: point,
-        start: drawingSymbols ? { ...point, clientX: event.clientX, clientY: event.clientY } : null,
-        axis: null, changed: false,
+        type: "erase", pointer: event.pointerId, before: M.cloneChart(chart), last: point, changed: false,
       };
-      if (drawingSymbols) strokeFeedback = { stamps: [], highlighted: true };
-      brushAt(point);
+      eraseAt(point);
     }
     if (gesture) canvas.setPointerCapture(event.pointerId);
     if (point) cursor = point;
@@ -748,13 +795,12 @@
     keyboard = false;
     if (!gesture && strokeFeedback) strokeFeedback.highlighted = false;
     const cell = pointerCell(event, Boolean(gesture));
-    const point = cell && gesture?.start ? constrainStroke(gesture, cell, event) : cell;
+    const point = gesture?.type === "brush" ? updateBrush(gesture, cell, event) : cell;
     hover = point;
     if (point) {
       cursor = point;
-      const definition = applySymbol ? activeSymbol() : null;
-      if (gesture?.type === "stroke" && (mode === "erase" || (M.widthOf(definition) === 1 && M.heightOf(definition) === 1))) {
-        brushLine(gesture.last, point);
+      if (gesture?.type === "erase") {
+        eraseLine(gesture.last, point);
         gesture.last = point;
       }
       if (gesture?.type === "select") selection = M.bounds(selectionStart, point);
@@ -767,7 +813,16 @@
     const complete = gesture;
     gesture = null;
     canvas.removeAttribute("data-panning");
-    if (complete.type === "stroke" && complete.changed) commit(complete.before);
+    if (complete.type === "brush") {
+      if (cancelled) {
+        strokeFeedback = null;
+        invalidate();
+      } else {
+        updateBrush(complete, pointerCell(event, true), event);
+        commitBrush(complete);
+      }
+    }
+    if (complete.type === "erase" && complete.changed) commit(complete.before);
     if (complete.type === "repeat" && !cancelled) {
       setRepeat(M.bounds(selectionStart, pointerCell(event, true)));
     }
@@ -826,9 +881,11 @@
       pasteAt(cursor);
     } else if (mode === "sample") {
       addColor(chart.cells[cursor.row][cursor.col].color);
-    } else if (mode !== "pan") {
+    } else if (mode === "brush") {
+      commitBrush(startBrush(cursor));
+    } else if (mode === "erase") {
       const previous = M.cloneChart(chart);
-      if (M.paint(chart, cursor, mode, activeSymbol(), color, applySymbol, applyColor)) commit(previous);
+      if (M.paint(chart, cursor, "erase")) commit(previous);
     }
     requestPaint();
   }
@@ -857,9 +914,12 @@
 
   const shortcuts = { KeyB: "brush", KeyE: "erase", KeyV: "select", KeyR: "repeat", KeyI: "sample" };
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.target.matches("input, select, textarea, [contenteditable]") || document.querySelector("dialog[open]") || event.altKey || gesture) return;
-    const { code } = event;
-    if (event.ctrlKey || event.metaKey) {
+    const { code, target } = event;
+    const command = event.ctrlKey || event.metaKey;
+    const copyingSelection = command && code === "KeyC" && target === byId("copy-content");
+    const editing = !copyingSelection && target.matches("input, select, textarea, [contenteditable]");
+    if (event.defaultPrevented || editing || document.querySelector("dialog[open]") || event.altKey || gesture) return;
+    if (command) {
       const handlers = {
         KeyZ: event.shiftKey ? () => moveThroughHistory(redo, undo) : () => moveThroughHistory(undo, redo),
         KeyY: () => moveThroughHistory(redo, undo),

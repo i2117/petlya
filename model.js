@@ -291,7 +291,7 @@ const ChartModel = (() => {
     return true;
   }
 
-  function paint(chart, point, mode, definition, color, applySymbol, applyColor, onSymbolPlaced) {
+  function paint(chart, point, mode, definition, color, applySymbol, applyColor) {
     const { row, col } = point;
     if (mode === "erase") {
       const line = chart.cells[row];
@@ -304,7 +304,6 @@ const ChartModel = (() => {
     const height = heightOf(stamp);
     if (col + width > chart.cols || row + height > chart.rows) return false;
     let changed = Boolean(stamp && placeSymbol(chart, row, col, stamp));
-    if (changed) onSymbolPlaced?.(point, stamp);
     if (applyColor) {
       for (let dy = 0; dy < height; dy++) {
         const line = chart.cells[row + dy];
@@ -351,10 +350,15 @@ const ChartModel = (() => {
     return resized;
   }
 
-  function copyBlock(chart, rect) {
-    const cells = normalizeCells(chart.cells.slice(rect.top, rect.bottom + 1)
-      .map((row) => row.slice(rect.left, rect.right + 1)), chart.definitions);
-    return { cells, definitions: usedDefinitions(cells, chart.definitions) };
+  function copyBlock(chart, rect, content = "both") {
+    const cells = chart.cells.slice(rect.top, rect.bottom + 1).map((row) => {
+      const selected = row.slice(rect.left, rect.right + 1);
+      if (content === "colors") return selected.map(withoutSymbol);
+      if (content === "symbols") return selected.map((cell) => ({ ...cell, color: null }));
+      return selected;
+    });
+    normalizeCells(cells, chart.definitions);
+    return { cells, definitions: usedDefinitions(cells, chart.definitions), content };
   }
 
   function loadBlock(data) {
@@ -362,7 +366,8 @@ const ChartModel = (() => {
     try {
       const definitions = readDefinitions(data.definitions);
       const cells = loadCells(data.cells, data.cells.length, data.cells[0].length, definitions);
-      return { cells, definitions: usedDefinitions(cells, definitions) };
+      const content = data.content === "symbols" || data.content === "colors" ? data.content : "both";
+      return { cells, definitions: usedDefinitions(cells, definitions), content };
     } catch {
       return null;
     }
@@ -394,15 +399,22 @@ const ChartModel = (() => {
     const rows = block.cells.length;
     const cols = block.cells[0].length;
     if (row + rows > chart.rows || col + cols > chart.cols) return false;
-    for (let dy = 0; dy < rows; dy++) {
-      for (let dx = 0; dx < cols; dx++) clearSymbol(chart, row + dy, col + dx);
+    const { content } = block;
+    if (content !== "colors") {
+      for (let dy = 0; dy < rows; dy++) {
+        for (let dx = 0; dx < cols; dx++) clearSymbol(chart, row + dy, col + dx);
+      }
+      chart.definitions = { ...chart.definitions, ...block.definitions };
     }
-    const definitions = { ...chart.definitions, ...block.definitions };
     for (const [dy, source] of block.cells.entries()) {
       const target = chart.cells[row + dy];
-      for (const [dx, cell] of source.entries()) target[col + dx] = cell;
+      for (const [dx, cell] of source.entries()) {
+        const index = col + dx;
+        if (content === "colors") target[index] = { ...target[index], color: cell.color };
+        else if (content === "symbols") target[index] = { ...cell, color: target[index].color };
+        else target[index] = cell;
+      }
     }
-    chart.definitions = definitions;
     return true;
   }
 

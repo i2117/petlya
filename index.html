@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=9">
-  <script defer src="model.js?v=7"></script>
-  <script defer src="drawing.js?v=7"></script>
-  <script defer src="editor.js?v=10"></script>
+  <link rel="stylesheet" href="style.css?v=10">
+  <script defer src="model.js?v=8"></script>
+  <script defer src="drawing.js?v=8"></script>
+  <script defer src="editor.js?v=11"></script>
 </head>
 <body>
   <header class="app-header">
@@ -108,7 +108,16 @@
         <div class="selection-bar" id="selection-actions" hidden>
           <button type="button" class="button primary" id="fill-selection"><span data-icon="fill"></span>Заполнить символом</button>
           <button type="button" class="button secondary" id="save-block"><span data-icon="plus"></span>В «Мои»</button>
-          <button type="button" class="button secondary" id="copy" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span>Копировать</button>
+          <div class="copy-selection" id="copy-selection" hidden>
+            <div class="field select-field">
+              <select id="copy-content" aria-label="Что копировать">
+                <option value="both">Цвет и символы</option>
+                <option value="symbols">Только символы</option>
+                <option value="colors">Только цвет</option>
+              </select>
+            </div>
+            <button type="button" class="button secondary" id="copy" title="Копировать (Ctrl/⌘ C)"><span data-icon="copy"></span>Копировать</button>
+          </div>
           <button type="button" class="button secondary" id="paste" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span>Вставить</button>
           <button type="button" class="icon-button" id="mirror-horizontal" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
           <button type="button" class="icon-button" id="mirror-vertical" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
@@ -123,7 +132,7 @@
           </div>
         </div>
         <div class="workspace-footer">
-          <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Выберите символ и проведите по клеткам.</span></div>
+          <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Проведите по ряду или столбцу и отпустите кнопку.</span></div>
           <div class="workspace-meta">
             <span id="selection-count" class="selection-count" hidden></span>
             <span id="stroke-count" class="stroke-count" hidden></span>
@@ -295,8 +304,8 @@
   <dialog id="help-dialog" aria-labelledby="help-title">
     <div class="dialog-heading"><h2 id="help-title">Как работать со схемой</h2><button type="button" class="icon-button" data-close="help-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
     <ol class="help-list">
-      <li>Выберите обозначение или цвет и проведите по клеткам. Символ и цвет можно наносить вместе.</li>
-      <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Выделение можно заполнить символом, скопировать или сохранить в «Мои».</li>
+      <li>Выберите символ, цвет или оба и проведите кистью по ряду или столбцу. Пока кнопка зажата, можно удлинить или укоротить мазок. Счётчик учитывает все клетки мазка. Отпустите кнопку, чтобы применить мазок.</li>
+      <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>
