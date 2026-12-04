@@ -388,6 +388,20 @@ const ChartModel = (() => {
     return { ...chart, rows: chart.rows + Number(isRow), cols: chart.cols + Number(!isRow), cells, repeat };
   }
 
+  function deleteColumn(chart, index) {
+    if (chart.cols <= 1 || !Number.isInteger(index) || index < 0 || index >= chart.cols) return null;
+    const cells = chart.cells.map((row) => [...row.slice(0, index), ...row.slice(index + 1)]);
+    normalizeCells(cells, chart.definitions);
+
+    let repeat = chart.repeat;
+    if (repeat) {
+      const left = repeat.left - Number(index < repeat.left);
+      const right = repeat.right - Number(index <= repeat.right);
+      repeat = left <= right ? { ...repeat, left, right } : null;
+    }
+    return { ...chart, cols: chart.cols - 1, cells, repeat, showRepeat: chart.showRepeat && Boolean(repeat) };
+  }
+
   function copyBlock(chart, rect, content = "both") {
     const cells = chart.cells.slice(rect.top, rect.bottom + 1).map((row) => {
       const selected = row.slice(rect.left, rect.right + 1);
@@ -474,5 +488,5 @@ const ChartModel = (() => {
     return [...builtinList, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
-  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
+  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, deleteColumn, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
 })();

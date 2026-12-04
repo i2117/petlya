@@ -8,9 +8,9 @@
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=14">
-  <script defer src="model.js?v=12"></script>
+  <script defer src="model.js?v=13"></script>
   <script defer src="drawing.js?v=11"></script>
-  <script defer src="editor.js?v=15"></script>
+  <script defer src="editor.js?v=16"></script>
 </head>
 <body>
   <header class="app-header">
@@ -114,10 +114,11 @@
                   </label>
                 </div>
                 <button class="icon-button" id="paste" type="button" aria-label="Вставить" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span></button>
-                <button class="icon-button" id="delete-selection" type="button" aria-label="Очистить выделенные клетки" title="Очистить выделенные клетки (Delete)"><span data-icon="trash"></span></button>
-                <div class="insert-line" id="insert-line" role="group" aria-label="Вставить пустой ряд или столбец" hidden>
+                <button class="icon-button" id="delete-selection" type="button" aria-label="Очистить выделенные клетки" title="Очистить выделенные клетки (Delete)"><span data-icon="eraser"></span></button>
+                <div class="insert-line" id="insert-line" role="group" aria-label="Действия с выбранным рядом или столбцом" hidden>
                   <button class="icon-button" id="insert-before" type="button" aria-label="Вставить перед выделением" title="Вставить перед выделением"><span data-icon="insert-line"></span></button>
                   <button class="icon-button" id="insert-after" type="button" aria-label="Вставить после выделения" title="Вставить после выделения"><span data-icon="insert-line"></span></button>
+                  <button class="icon-button" id="delete-column" type="button" aria-label="Удалить столбец" title="Удалить столбец" hidden><span data-icon="trash"></span></button>
                 </div>
                 <button class="icon-button" id="mirror-horizontal" type="button" aria-label="Отразить слева направо" title="Отразить слева направо" aria-pressed="false"><span data-icon="flip-x"></span></button>
                 <button class="icon-button" id="mirror-vertical" type="button" aria-label="Отразить сверху вниз" title="Отразить сверху вниз" aria-pressed="false"><span data-icon="flip-y"></span></button>
@@ -318,7 +319,7 @@
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
       <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
       <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Действия появятся справа от инструментов, а на узком экране откроются кнопкой «Действия выделения». Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
-      <li>Нажмите на номер ряда или петли, чтобы вставить рядом пустой ряд (выше или ниже) либо столбец (слева или справа).</li>
+      <li>Нажмите на номер ряда или петли, чтобы вставить рядом пустой ряд (выше или ниже) либо столбец (слева или справа). Выделенный по номеру столбец можно удалить кнопкой с корзиной. Ластик очищает клетки, не меняя размер схемы.</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>

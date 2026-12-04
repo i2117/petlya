@@ -398,6 +398,9 @@
     const insertLine = byId("insert-line");
     insertLine.hidden = !selectedAxis;
     const isRow = selectedAxis?.row != null;
+    const deleteColumn = byId("delete-column");
+    deleteColumn.hidden = selectedAxis?.col == null;
+    deleteColumn.disabled = chart.cols === 1;
     const atLimit = selectedAxis && (isRow ? chart.rows : chart.cols) >= M.maxSize;
     if (selectedAxis) {
       insertLine.dataset.axis = isRow ? "row" : "column";
@@ -684,6 +687,14 @@
     chart = next;
     selectWholeAxis({ [axis]: selected + Number(!after) });
     commit(previous, true);
+  }
+
+  function deleteSelectedColumn() {
+    if (selectedAxis?.col == null || gesture) return;
+    const next = M.deleteColumn(chart, selectedAxis.col);
+    if (!next) return;
+    replaceChart(next);
+    canvas.focus({ preventScroll: true });
   }
 
   function pointerCell(event, clamp = false) {
@@ -1241,6 +1252,7 @@
   });
   byId("insert-before").addEventListener("click", () => insertNextToSelection(false));
   byId("insert-after").addEventListener("click", () => insertNextToSelection(true));
+  byId("delete-column").addEventListener("click", deleteSelectedColumn);
   byId("fill-selection").addEventListener("click", fillSelection);
   byId("save-block").addEventListener("click", saveBlock);
   byId("copy").addEventListener("click", copySelection);
