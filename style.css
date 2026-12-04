@@ -149,6 +149,7 @@ h1, h2, p { margin: 0; }
 .selection-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 7px 11px; border-bottom: 1px solid var(--line); }
 .selection-bar .button { min-height: 34px; padding-inline: 8px; }
 .selection-bar .icon-button { width: 33px; height: 34px; }
+.insert-line { display: flex; flex-wrap: wrap; gap: 5px; }
 .close-selection { margin-left: auto; }
 
 .inspector { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }

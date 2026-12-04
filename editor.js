@@ -55,6 +55,7 @@
   let keyboard = false;
   let selection = null;
   let selectionStart = null;
+  let selectedAxis = null;
   let block = null;
   let mirrorX = false;
   let mirrorY = false;
@@ -339,12 +340,22 @@
     byId("mirror-horizontal").setAttribute("aria-pressed", String(mirrorX));
     byId("mirror-vertical").setAttribute("aria-pressed", String(mirrorY));
     byId("selection-actions").hidden = mode !== "select" && mode !== "paste";
+    byId("insert-line").hidden = !selectedAxis;
+    const isRow = selectedAxis?.row != null;
+    const atLimit = selectedAxis && (isRow ? chart.rows : chart.cols) >= M.maxSize;
+    if (selectedAxis) {
+      byId("insert-before").textContent = isRow ? "Вставить ряд выше" : "Вставить столбец слева";
+      byId("insert-after").textContent = isRow ? "Вставить ряд ниже" : "Вставить столбец справа";
+      byId("insert-before").disabled = atLimit;
+      byId("insert-after").disabled = atLimit;
+    }
     canvas.dataset.mode = mode;
     const stamp = mode === "brush" && applySymbol && (M.widthOf(definition) > 1 || M.heightOf(definition) > 1);
     let hint = hints[mode];
     if (stamp) hint = "Укажите левую верхнюю клетку для обозначения.";
     if (mode === "paste" && block?.content === "symbols") hint = "Укажите левую верхнюю клетку для вставки символов.";
     if (mode === "paste" && block?.content === "colors") hint = "Укажите левую верхнюю клетку для вставки цвета.";
+    if (atLimit) hint = isRow ? `Максимум ${M.maxSize} рядов.` : `Максимум ${M.maxSize} столбцов.`;
     byId("tool-message").textContent = hint;
     updateSymbolCaption();
   }
@@ -390,6 +401,7 @@
 
   function selectedNumber() {
     if (mode !== "select" || !selection) return null;
+    if (selectedAxis) return selectedAxis;
     const { top, bottom, left, right } = selection;
     if (top === bottom && left === 0 && right === chart.cols - 1) return { row: top };
     if (left === right && top === 0 && bottom === chart.rows - 1) return { col: left };
@@ -498,6 +510,7 @@
     strokeFeedback = null;
     selection = null;
     selectionStart = null;
+    selectedAxis = null;
     hover = null;
     if (mode === "select" || mode === "paste") mode = "brush";
     commit(previous, true);
@@ -510,6 +523,7 @@
     strokeFeedback = null;
     selection = null;
     selectionStart = null;
+    selectedAxis = null;
     hover = null;
     save();
     syncDocument();
@@ -519,7 +533,10 @@
     mode = next;
     strokeFeedback = null;
     selectionStart = null;
-    if (next !== "select") selection = null;
+    if (next !== "select") {
+      selection = null;
+      selectedAxis = null;
+    }
     updateTools();
     requestPaint();
   }
@@ -571,6 +588,7 @@
   }
 
   function selectWholeAxis(number) {
+    selectedAxis = number;
     if (number.row != null) {
       cursor = { ...cursor, row: number.row };
       selection = { top: number.row, bottom: number.row, left: 0, right: chart.cols - 1 };
@@ -579,7 +597,21 @@
       selection = { top: 0, bottom: chart.rows - 1, left: number.col, right: number.col };
     }
     hover = null;
-    setMode("select");
+  }
+
+  function insertNextToSelection(after) {
+    if (!selectedAxis || gesture) return;
+    const axis = selectedAxis.row != null ? "row" : "col";
+    const selected = selectedAxis[axis];
+    const next = M.insertLine(chart, axis, selected + Number(after));
+    if (!next) {
+      notify("На месте вставки проходит обозначение на несколько клеток. Выберите соседнюю границу.");
+      return;
+    }
+    const previous = chart;
+    chart = next;
+    selectWholeAxis({ [axis]: selected + Number(!after) });
+    commit(previous, true);
   }
 
   function pointerCell(event, clamp = false) {
@@ -755,6 +787,7 @@
     strokeFeedback = null;
     if (number) {
       selectWholeAxis(number);
+      setMode("select");
       return;
     }
 
@@ -768,6 +801,7 @@
     } else if (mode === "select" || mode === "repeat") {
       gesture = { type: mode, pointer: event.pointerId };
       selectionStart = point;
+      selectedAxis = null;
       if (mode === "select") selection = M.bounds(point, point);
       updateTools();
     } else if (mode === "brush") {
@@ -868,6 +902,7 @@
 
   function useKeyboardTool() {
     if (mode === "select" || mode === "repeat") {
+      selectedAxis = null;
       if (selectionStart) {
         const rect = M.bounds(selectionStart, cursor);
         if (mode === "repeat") setRepeat(rect);
@@ -1097,6 +1132,8 @@
   byId("zoom-reset").addEventListener("click", () => setZoom(100));
   byId("undo").addEventListener("click", () => moveThroughHistory(undo, redo));
   byId("redo").addEventListener("click", () => moveThroughHistory(redo, undo));
+  byId("insert-before").addEventListener("click", () => insertNextToSelection(false));
+  byId("insert-after").addEventListener("click", () => insertNextToSelection(true));
   byId("fill-selection").addEventListener("click", fillSelection);
   byId("save-block").addEventListener("click", saveBlock);
   byId("copy").addEventListener("click", copySelection);

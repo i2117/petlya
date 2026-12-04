@@ -7,10 +7,10 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=10">
-  <script defer src="model.js?v=8"></script>
+  <link rel="stylesheet" href="style.css?v=11">
+  <script defer src="model.js?v=9"></script>
   <script defer src="drawing.js?v=8"></script>
-  <script defer src="editor.js?v=11"></script>
+  <script defer src="editor.js?v=12"></script>
 </head>
 <body>
   <header class="app-header">
@@ -106,6 +106,10 @@
           </div>
         </header>
         <div class="selection-bar" id="selection-actions" hidden>
+          <div class="insert-line" id="insert-line" role="group" aria-label="Вставить пустой ряд или столбец" hidden>
+            <button type="button" class="button secondary" id="insert-before"></button>
+            <button type="button" class="button secondary" id="insert-after"></button>
+          </div>
           <button type="button" class="button primary" id="fill-selection"><span data-icon="fill"></span>Заполнить символом</button>
           <button type="button" class="button secondary" id="save-block"><span data-icon="plus"></span>В «Мои»</button>
           <div class="copy-selection" id="copy-selection" hidden>
@@ -306,6 +310,7 @@
     <ol class="help-list">
       <li>Выберите символ, цвет или оба и проведите кистью по ряду или столбцу. Пока кнопка зажата, можно удлинить или укоротить мазок. Счётчик учитывает все клетки мазка. Отпустите кнопку, чтобы применить мазок.</li>
       <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
+      <li>Нажмите на номер ряда или петли, чтобы вставить рядом пустой ряд (выше или ниже) либо столбец (слева или справа).</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>

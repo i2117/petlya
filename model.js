@@ -350,6 +350,35 @@ const ChartModel = (() => {
     return resized;
   }
 
+  function insertLine(chart, axis, index) {
+    const isRow = axis === "row";
+    const size = isRow ? chart.rows : chart.cols;
+    if (!validSize(size + 1) || !Number.isInteger(index) || index < 0 || index > size) return null;
+
+    // A blank line cannot split a symbol that spans several cells.
+    const splitsSymbol = isRow
+      ? chart.cells[index]?.some((cell) => cell.rowOffset > 0)
+      : chart.cells.some((row) => row[index]?.offset > 0);
+    if (splitsSymbol) return null;
+
+    const cells = isRow
+      ? chart.cells.map((row) => row.slice())
+      : chart.cells.map((row) => [...row.slice(0, index), blank, ...row.slice(index)]);
+    if (isRow) cells.splice(index, 0, Array(chart.cols).fill(blank));
+
+    let repeat = chart.repeat;
+    if (repeat) {
+      const start = isRow ? "top" : "left";
+      const end = isRow ? "bottom" : "right";
+      repeat = {
+        ...repeat,
+        [start]: repeat[start] + Number(repeat[start] >= index),
+        [end]: repeat[end] + Number(repeat[end] >= index),
+      };
+    }
+    return { ...chart, rows: chart.rows + Number(isRow), cols: chart.cols + Number(!isRow), cells, repeat };
+  }
+
   function copyBlock(chart, rect, content = "both") {
     const cells = chart.cells.slice(rect.top, rect.bottom + 1).map((row) => {
       const selected = row.slice(rect.left, rect.right + 1);
@@ -436,5 +465,5 @@ const ChartModel = (() => {
     return [...builtinList, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
-  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillSymbol, resize, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
+  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillSymbol, resize, insertLine, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
 })();
