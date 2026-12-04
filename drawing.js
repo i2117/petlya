@@ -442,12 +442,21 @@ const ChartDrawing = (() => {
         const originRow = chart.cells[originY];
         const value = originRow[originX];
         const definition = ChartModel.definitionFor(value.symbol, chart.definitions);
+        if (!definition) continue;
         const span = ChartModel.widthOf(definition);
+        const symbolX = x + originX * cell;
+        const symbolY = y + originY * cell;
+        const symbolWidth = cell * span;
+        const symbolHeight = cell * ChartModel.heightOf(definition);
         const ink = contrast(value.color);
-        const outlined = span > 1 && !definition?.image
+        const outlined = span > 1 && !definition.image
           && originRow.slice(originX, originX + span).some((item) => contrast(item.color) !== ink);
-        drawSymbol(ctx, definition, x + originX * cell, y + originY * cell, cell * span,
-          cell * ChartModel.heightOf(definition), ink, outlined, value);
+        drawSymbol(ctx, definition, symbolX, symbolY, symbolWidth, symbolHeight, ink, outlined, value);
+
+        const inset = Math.min(2, cell * .12);
+        ctx.lineWidth = Math.min(.65, cell * .13);
+        ctx.strokeStyle = ink === "#ffffff" ? "#ffffff80" : "#392b4f59";
+        ctx.strokeRect(symbolX + inset, symbolY + inset, symbolWidth - inset * 2, symbolHeight - inset * 2);
       }
     }
   }
