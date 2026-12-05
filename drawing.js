@@ -494,7 +494,7 @@ const ChartDrawing = (() => {
     if (rightRail) ctx.fillRect(right, content.top, 1, height);
   }
 
-  function drawColumnNumbers(ctx, chart, layout, rulers, range, view, focused) {
+  function drawColumnNumbers(ctx, chart, layout, rulers, range, view, focused, selected) {
     const { cell, x, columnRail, columnLanes, fontSize } = layout;
     const { top, bottom, content } = rulers;
     const bounds = columnLabelBounds(layout, content, view);
@@ -504,20 +504,22 @@ const ChartDrawing = (() => {
     ctx.rect(bounds.left, top, width, columnRail);
     ctx.rect(bounds.left, bottom, width, columnRail);
     ctx.clip();
-    if (focused?.col != null) {
-      const focusedX = x + focused.col * cell;
-      ctx.save();
-      ctx.fillStyle = "#e8ddf8";
-      ctx.fillRect(focusedX, top, cell, columnRail);
-      ctx.fillRect(focusedX, bottom, cell, columnRail);
-      ctx.restore();
+    // Paint the rail before drawing text because neighboring labels may overhang a cell.
+    ctx.save();
+    for (let col = range.left; col < range.right; col++) {
+      const isSelected = selected?.has(col);
+      if (!isSelected && col !== focused?.col) continue;
+      ctx.fillStyle = isSelected ? "#ded0f4" : "#e8ddf8";
+      ctx.fillRect(x + col * cell, top, cell, columnRail);
+      ctx.fillRect(x + col * cell, bottom, cell, columnRail);
     }
+    ctx.restore();
     for (let col = range.left; col < range.right; col++) {
       const columnStart = x + col * cell;
       if (columnStart + cell <= content.left || columnStart >= content.right) continue;
       const laneCenter = columnLaneCenter(layout, col % columnLanes);
       const center = columnLabelCenter(layout, bounds, col);
-      const active = col === focused?.col;
+      const active = col === focused?.col || selected?.has(col);
       if (active) {
         ctx.save();
         ctx.fillStyle = "#5231a6";
@@ -531,7 +533,7 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function drawRowNumbers(ctx, chart, layout, rulers, range, fontSize, focused) {
+  function drawRowNumbers(ctx, chart, layout, rulers, range, fontSize, focused, selected) {
     const { cell, y, leftRail, rightRail } = layout;
     const { left, right, content } = rulers;
     const height = content.bottom - content.top;
@@ -542,6 +544,17 @@ const ChartDrawing = (() => {
     if (leftRail) ctx.rect(left, content.top, leftRail, height);
     if (rightRail) ctx.rect(right, content.top, rightRail, height);
     ctx.clip();
+
+    ctx.save();
+    ctx.fillStyle = "#ded0f4";
+    for (let row = range.top; row < range.bottom; row++) {
+      if (!selected?.has(row)) continue;
+      const sides = rowLabelSides(chart, rowNumber(chart, row));
+      const start = y + row * cell;
+      if (sides.left) ctx.fillRect(left, start, leftRail, cell);
+      if (sides.right) ctx.fillRect(right, start, rightRail, cell);
+    }
+    ctx.restore();
 
     for (let row = range.top; row < range.bottom; row++) {
       const index = chart.rows - row - 1;
@@ -573,7 +586,7 @@ const ChartDrawing = (() => {
     ctx.restore();
   }
 
-  function drawNumbering(ctx, chart, layout, view, rulers = rulerPositions(layout), focused) {
+  function drawNumbering(ctx, chart, layout, view, rulers = rulerPositions(layout), focused, selection) {
     const content = view ? {
       left: Math.max(rulers.content.left, view.x), right: Math.min(rulers.content.right, view.x + view.width),
       top: Math.max(rulers.content.top, view.y), bottom: Math.min(rulers.content.bottom, view.y + view.height),
@@ -587,8 +600,8 @@ const ChartDrawing = (() => {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#655b74";
-    drawColumnNumbers(ctx, chart, layout, visibleRulers, range, view, focused);
-    drawRowNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused);
+    drawColumnNumbers(ctx, chart, layout, visibleRulers, range, view, focused, selection?.axis === "col" ? selection.indices : null);
+    drawRowNumbers(ctx, chart, layout, visibleRulers, range, fontSize, focused, selection?.axis === "row" ? selection.indices : null);
   }
 
   function highlight(ctx, layout, rect, variant = "hover") {

@@ -271,9 +271,10 @@ export function setup(openInEditor) {
   }
 
   function render() {
-    const full = { top: 0, bottom: chart.rows - 1, left: 0, right: chart.cols - 1 };
-    const area = { chart: full, repeat: chart.repeat, selection }[region.value];
-    const { approximated, compressed } = drawFabric(canvas, chart, area, {
+    const source = region.value === "selection" && selection?.cells ? selection : chart;
+    const full = { top: 0, bottom: source.rows - 1, left: 0, right: source.cols - 1 };
+    const area = { chart: full, repeat: chart.repeat, selection: source === chart ? selection : full }[region.value];
+    const { approximated, compressed } = drawFabric(canvas, source, area, {
       shape: shape.value, yarn: color.value, chartColors: chartColors.checked,
       repeating: region.value === "repeat" || shape.value !== "swatch", evenRule: even.value,
     });

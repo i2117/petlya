@@ -13,7 +13,7 @@
   const hints = {
     brush: "Проведите по ряду или столбцу и отпустите кнопку.",
     erase: "Проведите ластиком по ряду или столбцу и отпустите кнопку.",
-    select: "Проведите от одного угла участка до другого.",
+    select: "Проведите по клеткам или по номерам рядов и петель.",
     repeat: "Проведите от одного угла раппорта до другого.",
     pan: "Перетащите схему, чтобы увидеть другие клетки.",
     sample: "Нажмите на клетку, чтобы добавить её цвет в палитру.",
@@ -398,10 +398,11 @@
     if (!showSelectionActions) closeSelectionMenu();
     const insertLine = byId("insert-line");
     insertLine.hidden = !selectedAxis;
-    const isRow = selectedAxis?.row != null;
+    const isRow = selectedAxis?.axis === "row";
     const deleteColumn = byId("delete-column");
-    deleteColumn.hidden = selectedAxis?.col == null;
-    deleteColumn.disabled = chart.cols === 1;
+    deleteColumn.hidden = selectedAxis?.axis !== "col";
+    deleteColumn.disabled = selectedAxis?.indices.size === chart.cols;
+    labelAction(deleteColumn, selectedAxis?.indices.size > 1 ? "Удалить выделенные столбцы" : "Удалить столбец");
     const atLimit = selectedAxis && (isRow ? chart.rows : chart.cols) >= M.maxSize;
     if (selectedAxis) {
       insertLine.dataset.axis = isRow ? "row" : "column";
@@ -477,7 +478,7 @@
 
   function selectedNumber() {
     if (mode !== "select" || !selection) return null;
-    if (selectedAxis) return selectedAxis;
+    if (selectedAxis) return { [selectedAxis.axis]: selectedAxis.focus };
     const { top, bottom, left, right } = selection;
     if (top === bottom && left === 0 && right === chart.cols - 1) return { row: top };
     if (left === right && top === 0 && bottom === chart.rows - 1) return { col: left };
@@ -488,8 +489,8 @@
     const counter = byId("selection-count");
     counter.hidden = mode !== "select" || !selection;
     if (counter.hidden) return;
-    const { top, bottom, left, right } = selection;
-    const count = (bottom - top + 1) * (right - left + 1);
+    const count = selectionAreas().reduce((sum, { top, bottom, left, right }) =>
+      sum + (bottom - top + 1) * (right - left + 1), 0);
     const form = countPlural.select(count);
     const verb = form === "one" ? "Выделена" : "Выделено";
     const text = `${verb} ${countFormat.format(count)} ${stitchForms[form]}`;
@@ -541,7 +542,9 @@
     const point = gesture?.type === "pan" ? null : hover ?? (keyboard && document.activeElement === canvas ? cursor : null);
     D.highlightAxes(ctx, layout, point);
     if (strokeFeedback?.highlighted) D.highlight(ctx, layout, strokeFeedback.area, "stroke");
-    if (selection && mode === "select") D.highlight(ctx, layout, selection, "selection");
+    if (mode === "select") {
+      for (const area of selectionAreas()) D.highlight(ctx, layout, area, "selection");
+    }
     if (selectionStart && mode === "repeat") {
       D.highlight(ctx, layout, M.bounds(selectionStart, hover ?? cursor), "selection");
     }
@@ -556,7 +559,7 @@
       }, valid ? (mode === "paste" ? "paste" : "hover") : "invalid");
     }
     const focusedNumber = point ?? overNumber ?? selectedNumber();
-    D.drawNumbering(ctx, chart, layout, view, rulers, focusedNumber);
+    D.drawNumbering(ctx, chart, layout, view, rulers, focusedNumber, selectedAxis);
     const address = [];
     if (focusedNumber?.row != null) address.push(`Ряд ${D.rowNumber(chart, focusedNumber.row)}`);
     if (focusedNumber?.col != null) address.push(`Петля ${chart.cols - focusedNumber.col}`);
@@ -663,36 +666,85 @@
     return D.numberingHit(chart, layout, rulers, event.clientX - rect.left, event.clientY - rect.top, view);
   }
 
-  function selectWholeAxis(number) {
-    selectedAxis = number;
-    if (number.row != null) {
-      cursor = { ...cursor, row: number.row };
-      selection = { top: number.row, bottom: number.row, left: 0, right: chart.cols - 1 };
-    } else {
-      cursor = { ...cursor, col: number.col };
-      selection = { top: 0, bottom: chart.rows - 1, left: number.col, right: number.col };
-    }
+  function axisArea(axis, start, end) {
+    return axis === "row"
+      ? { top: start, bottom: end, left: 0, right: chart.cols - 1 }
+      : { top: 0, bottom: chart.rows - 1, left: start, right: end };
+  }
+
+  function selectionAreas() {
+    return selectedAxis?.areas ?? (selection ? [selection] : []);
+  }
+
+  function selectAxis(axis, anchor, focus, indices) {
+    const first = Math.min(anchor, focus);
+    const last = Math.max(anchor, focus);
+    const sorted = indices
+      ? [...indices].sort((a, b) => a - b)
+      : Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+    cursor = { ...cursor, [axis]: focus };
     hover = null;
+    if (!sorted.length) {
+      selectedAxis = selection = null;
+      return;
+    }
+    const areas = [];
+    let start = sorted[0];
+    for (let i = 1; i <= sorted.length; i++) {
+      if (sorted[i] === sorted[i - 1] + 1) continue;
+      areas.push(axisArea(axis, start, sorted[i - 1]));
+      start = sorted[i];
+    }
+    selectedAxis = { axis, anchor, focus, indices: new Set(sorted), areas };
+    selection = axisArea(axis, sorted[0], sorted.at(-1));
+  }
+
+  function selectAxisFromPointer(number, event) {
+    const axis = number.row != null ? "row" : "col";
+    const index = number[axis];
+    const previous = selectedAxis?.axis === axis ? selectedAxis : null;
+    if (event.shiftKey) {
+      selectAxis(axis, previous?.anchor ?? index, index);
+    } else if (event.ctrlKey || event.metaKey) {
+      const indices = new Set(previous?.indices);
+      if (indices.has(index)) indices.delete(index);
+      else indices.add(index);
+      selectAxis(axis, index, indices.has(index) ? index : [...indices].at(-1) ?? index, indices);
+    } else {
+      selectAxis(axis, index, index);
+      gesture = { type: "axis", pointer: event.pointerId, axis, anchor: index };
+      canvas.setPointerCapture(event.pointerId);
+    }
+    setMode("select");
+  }
+
+  function extendAxisFromPointer({ axis, anchor }, event) {
+    const end = pointerNumber(event)?.[axis] ?? pointerCell(event, true)[axis];
+    if (end === selectedAxis?.focus) return false;
+    selectAxis(axis, anchor, end);
+    return true;
   }
 
   function insertNextToSelection(after) {
     if (!selectedAxis || gesture) return;
-    const axis = selectedAxis.row != null ? "row" : "col";
-    const selected = selectedAxis[axis];
-    const next = M.insertLine(chart, axis, selected + Number(after));
+    const { axis, anchor, focus, indices } = selectedAxis;
+    const row = axis === "row";
+    const boundary = after ? (row ? selection.bottom : selection.right) + 1 : (row ? selection.top : selection.left);
+    const next = M.insertLine(chart, axis, boundary);
     if (!next) {
       notify("На месте вставки проходит обозначение на несколько клеток. Выберите соседнюю границу.");
       return;
     }
     const previous = chart;
     chart = next;
-    selectWholeAxis({ [axis]: selected + Number(!after) });
+    const adjust = (index) => index + Number(index >= boundary);
+    selectAxis(axis, adjust(anchor), adjust(focus), [...indices].map(adjust));
     commit(previous, true);
   }
 
   function deleteSelectedColumn() {
-    if (selectedAxis?.col == null || gesture) return;
-    const next = M.deleteColumn(chart, selectedAxis.col);
+    if (selectedAxis?.axis !== "col" || gesture) return;
+    const next = M.deleteColumns(chart, selectedAxis.indices);
     if (!next) return;
     replaceChart(next);
     canvas.focus({ preventScroll: true });
@@ -743,12 +795,22 @@
 
   function copySelection() {
     if (!selection) return;
-    useBlock(M.copyBlock(chart, selection, byId("copy-content").value));
+    useBlock(copySelectedBlock(byId("copy-content").value));
     notify(`Скопировано: ${block.cells[0].length} × ${block.cells.length}`);
   }
 
+  function copySelectedBlock(content = "both") {
+    const blocks = selectionAreas().map((area) => M.copyBlock(chart, area, content));
+    if (blocks.length === 1) return blocks[0];
+    const cells = selectedAxis.axis === "row"
+      ? blocks.flatMap((part) => part.cells)
+      : blocks[0].cells.map((_, row) => blocks.flatMap((part) => part.cells[row]));
+    const definitions = Object.assign({}, ...blocks.map((part) => part.definitions));
+    return { cells, definitions, content };
+  }
+
   function saveBlock() {
-    const source = selection ? M.copyBlock(chart, selection) : block;
+    const source = selection ? copySelectedBlock() : block;
     if (!source) return;
     const saved = { ...source, id: crypto.randomUUID() };
     library.blocks = [...library.blocks, saved];
@@ -762,20 +824,30 @@
 
   function fillSelection() {
     if (!selection) return;
+    const areas = selectionAreas();
     let definition = applySymbol ? activeSymbol() : null;
-    if (definition && (M.widthOf(definition) > selection.right - selection.left + 1 || M.heightOf(definition) > selection.bottom - selection.top + 1)) {
+    if (definition && !areas.some((area) => M.widthOf(definition) <= area.right - area.left + 1
+      && M.heightOf(definition) <= area.bottom - area.top + 1)) {
       notify("Выбранное обозначение не помещается в выделенный участок.");
       definition = null;
     }
     if (!definition && !applyColor) return;
     const previous = M.cloneChart(chart);
-    if (M.fillArea(chart, selection, definition, color, applyColor)) commit(previous);
+    let changed = false;
+    for (const area of areas) {
+      if (M.fillArea(chart, area, definition, color, applyColor)) changed = true;
+    }
+    if (changed) commit(previous);
   }
 
   function eraseSelection() {
     if (!selection) return;
     const previous = M.cloneChart(chart);
-    if (M.eraseBlock(chart, selection)) commit(previous);
+    let changed = false;
+    for (const area of selectionAreas()) {
+      if (M.eraseBlock(chart, area)) changed = true;
+    }
+    if (changed) commit(previous);
   }
 
   function startStroke(tool, point, event) {
@@ -849,8 +921,7 @@
     canvas.focus({ preventScroll: true });
     strokeFeedback = null;
     if (number) {
-      selectWholeAxis(number);
-      setMode("select");
+      selectAxisFromPointer(number, event);
       return;
     }
 
@@ -886,6 +957,13 @@
     }
     keyboard = false;
     if (!gesture && strokeFeedback) strokeFeedback.highlighted = false;
+    if (gesture?.type === "axis") {
+      if (extendAxisFromPointer(gesture, event)) {
+        updateTools();
+        requestPaint();
+      }
+      return;
+    }
     const cell = pointerCell(event, Boolean(gesture));
     const point = gesture?.type === "stroke" ? updateStroke(gesture, cell, event) : cell;
     hover = point;
@@ -914,6 +992,10 @@
       setRepeat(M.bounds(selectionStart, pointerCell(event, true)));
     }
     if (complete.type === "select" && !cancelled) selection = M.bounds(selectionStart, pointerCell(event, true));
+    if (complete.type === "axis") {
+      if (cancelled) selectAxis(complete.axis, complete.anchor, complete.anchor);
+      else extendAxisFromPointer(complete, event);
+    }
     selectionStart = null;
     if (cancelled) pointer = null;
     else rememberPointer(event);
@@ -989,6 +1071,11 @@
         row: Math.max(0, Math.min(chart.rows - 1, cursor.row + direction[0])),
         col: Math.max(0, Math.min(chart.cols - 1, cursor.col + direction[1])),
       };
+      const axis = selectedAxis?.axis;
+      if (event.shiftKey && axis && direction[axis === "row" ? 0 : 1]) {
+        selectAxis(axis, selectedAxis.anchor, cursor[axis]);
+        updateTools();
+      }
       if (selectionStart && mode === "select") selection = M.bounds(selectionStart, cursor);
       scrollToCursor();
       requestPaint();
@@ -1342,7 +1429,7 @@
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        const tools = await (knitTools ??= import("./knit-preview.mjs?v=2")
+        const tools = await (knitTools ??= import("./knit-preview.mjs?v=3")
           .then(({ setup }) => setup((next) => {
             replaceChart(next);
             setZoom(100);
@@ -1364,7 +1451,14 @@
     });
   }
   openKnitTool(byId("open-patterns"), (tools) => tools.openPatterns());
-  openKnitTool(byId("open-knit-preview"), (tools) => tools.openPreview(chart, selection));
+  openKnitTool(byId("open-knit-preview"), (tools) => {
+    let region = selection;
+    if (selectionAreas().length > 1) {
+      const { cells, definitions } = copySelectedBlock();
+      region = { ...chart, cells, definitions, rows: cells.length, cols: cells[0].length };
+    }
+    tools.openPreview(chart, region);
+  });
   byId("open-project").addEventListener("click", () => byId("import-file").click());
   byId("import-file").addEventListener("change", async (event) => {
     const file = event.target.files[0];
@@ -1395,42 +1489,102 @@
     }
   });
 
-  function download(blob, extension) {
+  function download(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    const title = chart.title.replace(/[^\p{L}\p{N} _.-]/gu, "_").trim();
     link.href = url;
-    link.download = `${title || "схема"}.${extension}`;
+    link.download = filename;
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    byId("export-dialog").close();
+  }
+
+  const exportDialog = byId("export-dialog");
+  const exportError = byId("export-error");
+  const exportNote = byId("export-note");
+  const exportFormats = {
+    png: { button: byId("download-png"), type: "image/png", label: "Изображение PNG" },
+    json: { button: byId("download-json"), type: "application/json", label: "Проект JSON" },
+  };
+  const downloadNote = "Этот браузер использует обычные загрузки. Чтобы выбрать папку, включите запрос места сохранения в настройках загрузок браузера, если он доступен.";
+  let downloadOnly = false;
+
+  function canChooseSaveLocation() {
+    return window.self === window.top && typeof window.showSaveFilePicker === "function";
+  }
+
+  async function exportBlob(extension) {
+    if (extension === "json") {
+      return new Blob([JSON.stringify(M.serializeChart(chart))], { type: exportFormats.json.type });
+    }
+    const image = await D.exportCanvas(M.cloneChart(chart));
+    const blob = await new Promise((resolve) => image.toBlob(resolve, exportFormats.png.type));
+    if (!blob) throw new Error("Не удалось создать PNG. Попробуйте ещё раз.");
+    return blob;
+  }
+
+  async function exportFile(extension) {
+    const { button, type, label } = exportFormats[extension];
+    if (button.disabled) return;
+    for (const format of Object.values(exportFormats)) format.button.disabled = true;
+    exportError.textContent = "";
+    const title = chart.title.replace(/[^\p{L}\p{N} _.-]/gu, "_").trim().replace(/^\.+|\.+$/g, "");
+    const filename = `${title || "схема"}.${extension}`;
+    let handle;
+    try {
+      if (!downloadOnly && canChooseSaveLocation()) {
+        try {
+          // The picker must run from the click, before rendering or encoding a PNG.
+          handle = await window.showSaveFilePicker({
+            id: "petlya-export", suggestedName: filename,
+            types: [{ description: label, accept: { [type]: [`.${extension}`] } }],
+          });
+        } catch (failure) {
+          if (failure.name === "AbortError") return;
+          if (failure.name !== "SecurityError" && failure.name !== "NotAllowedError") throw failure;
+          exportNote.textContent = downloadNote;
+          // Let the user make a deliberate download when the picker is blocked.
+          downloadOnly = true;
+          exportError.textContent = "Диалог сохранения недоступен. Нажмите на формат ещё раз для обычной загрузки.";
+          return;
+        }
+      }
+      const blob = await exportBlob(extension);
+      if (handle) {
+        const writable = await handle.createWritable();
+        try {
+          await writable.write(blob);
+          await writable.close();
+        } catch (failure) {
+          await writable.abort().catch(() => {});
+          throw failure;
+        }
+        notify("Файл сохранён.");
+      } else {
+        download(blob, filename);
+      }
+      exportDialog.close();
+    } catch (failure) {
+      exportError.textContent = handle && failure instanceof DOMException
+        ? "Не удалось записать файл. Проверьте доступ к папке и попробуйте ещё раз."
+        : failure.message || "Не удалось сохранить файл. Попробуйте ещё раз.";
+    } finally {
+      for (const format of Object.values(exportFormats)) format.button.disabled = false;
+    }
   }
 
   byId("export-project").addEventListener("click", () => {
-    byId("export-error").textContent = "";
-    byId("export-dialog").showModal();
+    exportError.textContent = "";
+    downloadOnly = false;
+    exportNote.textContent = canChooseSaveLocation()
+      ? "Выберите формат, затем укажите папку и имя файла."
+      : downloadNote;
+    exportDialog.showModal();
   });
-  byId("download-json").addEventListener("click", () => {
-    download(new Blob([JSON.stringify(M.serializeChart(chart))], { type: "application/json" }), "json");
-  });
-  byId("download-png").addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    const error = byId("export-error");
-    button.disabled = true;
-    error.textContent = "";
-    try {
-      const image = await D.exportCanvas(M.cloneChart(chart));
-      const blob = await new Promise((resolve) => image.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("Не удалось создать PNG. Попробуйте ещё раз.");
-      download(blob, "png");
-    } catch (failure) {
-      error.textContent = failure.message;
-    } finally {
-      button.disabled = false;
-    }
-  });
+  for (const [extension, { button }] of Object.entries(exportFormats)) {
+    button.addEventListener("click", () => exportFile(extension));
+  }
 
   D.watchImages(invalidate);
   showColorPanel();

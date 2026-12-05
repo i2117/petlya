@@ -9,9 +9,9 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=15">
   <link rel="stylesheet" href="knit-follow.css?v=3">
-  <script defer src="model.js?v=13"></script>
-  <script defer src="drawing.js?v=13"></script>
-  <script defer src="editor.js?v=17"></script>
+  <script defer src="model.js?v=14"></script>
+  <script defer src="drawing.js?v=14"></script>
+  <script defer src="editor.js?v=18"></script>
 </head>
 <body>
   <header class="app-header">
@@ -117,7 +117,7 @@
                 </div>
                 <button class="icon-button" id="paste" type="button" aria-label="Вставить" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span></button>
                 <button class="icon-button" id="delete-selection" type="button" aria-label="Очистить выделенные клетки" title="Очистить выделенные клетки (Delete)"><span data-icon="eraser"></span></button>
-                <div class="insert-line" id="insert-line" role="group" aria-label="Действия с выбранным рядом или столбцом" hidden>
+                <div class="insert-line" id="insert-line" role="group" aria-label="Действия с выделенными рядами или столбцами" hidden>
                   <button class="icon-button" id="insert-before" type="button" aria-label="Вставить перед выделением" title="Вставить перед выделением"><span data-icon="insert-line"></span></button>
                   <button class="icon-button" id="insert-after" type="button" aria-label="Вставить после выделения" title="Вставить после выделения"><span data-icon="insert-line"></span></button>
                   <button class="icon-button" id="delete-column" type="button" aria-label="Удалить столбец" title="Удалить столбец" hidden><span data-icon="trash"></span></button>
@@ -140,7 +140,7 @@
         <div class="board-scroll" id="board-scroll">
           <div class="board-stage">
             <div class="chart-paper">
-              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
+              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
             </div>
           </div>
         </div>
@@ -395,6 +395,7 @@
 
   <dialog id="export-dialog" aria-labelledby="export-title">
     <div class="dialog-heading"><h2 id="export-title">Экспорт схемы</h2><button type="button" class="icon-button" data-close="export-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+    <p class="dialog-note" id="export-note"></p>
     <button class="export-option" id="download-png" type="button"><span class="export-icon" data-icon="image"></span><span><strong>Изображение PNG</strong><small id="png-description">Сетка, нумерация и легенда для печати</small></span><span data-icon="download"></span></button>
     <button class="export-option" id="download-json" type="button"><span class="export-icon" data-icon="file"></span><span><strong>Проект JSON</strong><small>Файл для продолжения работы в редакторе</small></span><span data-icon="download"></span></button>
     <p class="form-error" id="export-error" role="alert"></p>
@@ -406,10 +407,11 @@
       <li>Выберите символ, цвет или оба и проведите кистью по ряду или столбцу. Ластик тоже работает в одном ряду или столбце за мазок. Пока кнопка зажата, можно удлинить или укоротить мазок. Счётчик учитывает все клетки мазка. Отпустите кнопку, чтобы применить мазок.</li>
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
       <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
-      <li>Отметьте участок инструментом «Выделение» или нажмите на номер ряда или петли. Действия появятся справа от инструментов, а на узком экране откроются кнопкой «Действия выделения». Перед копированием выберите, что перенести. Нажмите «Копировать», затем укажите левую верхнюю клетку для вставки.</li>
-      <li>Нажмите на номер ряда или петли, чтобы вставить рядом пустой ряд (выше или ниже) либо столбец (слева или справа). Выделенный по номеру столбец можно удалить кнопкой с корзиной. Ластик очищает клетки, не меняя размер схемы.</li>
+      <li>Нажмите на номер, чтобы выделить весь ряд или столбец. Проведите по номерам или нажмите первый и последний с зажатым Shift при втором клике, чтобы выделить диапазон. ⌘ на Mac или Ctrl на других системах добавляет или снимает отдельные ряды или столбцы при клике.</li>
+      <li>Чтобы выделить прямоугольник, проведите по сетке инструментом «Выделение». Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки укажите левую верхнюю клетку.</li>
+      <li>Выделите ряды или столбцы по номерам, чтобы вставить рядом пустой ряд или столбец. Кнопка с корзиной удаляет выделенные столбцы. Ластик очищает клетки, не меняя размер схемы.</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
-      <li>Экспортируйте PNG для печати или JSON для переноса проекта. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
+      <li>Экспортируйте PNG для печати или JSON для переноса проекта. Если браузер поддерживает диалог сохранения, можно выбрать папку и имя файла. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
     </ol>
     <p class="dialog-note">С клавиатуры: стрелки перемещают курсор по схеме, пробел наносит символ, цвет или применяет выбранный инструмент.</p>
   </dialog>

@@ -388,18 +388,27 @@ const ChartModel = (() => {
     return { ...chart, rows: chart.rows + Number(isRow), cols: chart.cols + Number(!isRow), cells, repeat };
   }
 
-  function deleteColumn(chart, index) {
-    if (chart.cols <= 1 || !Number.isInteger(index) || index < 0 || index >= chart.cols) return null;
-    const cells = chart.cells.map((row) => [...row.slice(0, index), ...row.slice(index + 1)]);
-    normalizeCells(cells, chart.definitions);
+  function deleteColumns(chart, indices) {
+    const removed = new Set(indices);
+    if (!removed.size || removed.size >= chart.cols
+      || [...removed].some((index) => !Number.isInteger(index) || index < 0 || index >= chart.cols)) return null;
+    const next = cloneChart(chart);
+    // Clear intersecting symbols before the surviving columns become neighbors.
+    for (let row = 0; row < chart.rows; row++) {
+      for (const col of removed) clearSymbol(next, row, col);
+    }
+    const cells = next.cells.map((row) => row.filter((_, index) => !removed.has(index)));
 
     let repeat = chart.repeat;
     if (repeat) {
-      const left = repeat.left - Number(index < repeat.left);
-      const right = repeat.right - Number(index <= repeat.right);
+      let { left, right } = repeat;
+      for (const index of removed) {
+        if (index < repeat.left) left--;
+        if (index <= repeat.right) right--;
+      }
       repeat = left <= right ? { ...repeat, left, right } : null;
     }
-    return { ...chart, cols: chart.cols - 1, cells, repeat, showRepeat: chart.showRepeat && Boolean(repeat) };
+    return { ...chart, cols: chart.cols - removed.size, cells, repeat, showRepeat: chart.showRepeat && Boolean(repeat) };
   }
 
   function copyBlock(chart, rect, content = "both") {
@@ -488,5 +497,5 @@ const ChartModel = (() => {
     return [...builtinList, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
-  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, deleteColumn, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
+  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, deleteColumns, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
 })();
