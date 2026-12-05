@@ -5,6 +5,9 @@
   const D = ChartDrawing;
   const byId = (id) => document.getElementById(id);
   const storageKey = "petlya.chart.v1";
+  const projectsKey = "petlya.editor.projects.v1";
+  const projectKey = (id) => `petlya.editor.project.v1.${id}`;
+  const newProjectId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const libraryKey = "petlya.library.v1";
   const defaultColors = [
     [null, "Без заливки"], ["#eae1fa", "Лавандовый"], ["#c7b3ed", "Сиреневый"], ["#7752bd", "Фиолетовый"], ["#36274f", "Чернильный"],
@@ -33,7 +36,12 @@
   const redo = [];
   const storage = await openStorage();
   const library = await readLibrary();
-  let chart = await readSaved();
+  const saved = await readSaved();
+  let chart = saved.chart;
+  let chartId = saved.active ?? newProjectId();
+  let projects = saved.projects;
+  const knownProjects = new Set(projects.map(({ id }) => id));
+  let migrateChart = saved.migrate;
   let chartSaved = true;
   let librarySaved = true;
   let mode = "brush";
@@ -75,6 +83,30 @@
     const legacy = {
       read: (key) => JSON.parse(localStorage.getItem(key)),
       write: (key, value) => localStorage.setItem(key, JSON.stringify(value)),
+      writeBatch(entries, removals = []) {
+        const changed = [];
+        function change(key, value) {
+          const previous = localStorage.getItem(key);
+          if (value === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, value);
+          changed.push([key, previous]);
+        }
+        try {
+          for (const [key, value] of entries) change(key, JSON.stringify(value));
+          for (const key of removals) change(key, null);
+        } catch (error) {
+          for (const [key, value] of changed.reverse()) {
+            if (value === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, value);
+          }
+          throw error;
+        }
+      },
+      update(key, change) {
+        const { value, writes = [], removals } = change(legacy.read(key));
+        legacy.writeBatch([...writes, [key, value]], removals);
+        return value;
+      },
     };
     try {
       const db = await new Promise((resolve, reject) => {
@@ -87,9 +119,16 @@
       function transact(mode, operation) {
         return new Promise((resolve, reject) => {
           const transaction = db.transaction("documents", mode);
-          const request = operation(transaction.objectStore("documents"));
-          transaction.oncomplete = () => resolve(request.result);
-          transaction.onabort = () => reject(transaction.error ?? request.error);
+          let request;
+          try {
+            request = operation(transaction.objectStore("documents"));
+          } catch (error) {
+            transaction.abort();
+            reject(error);
+            return;
+          }
+          transaction.oncomplete = () => resolve(request?.result);
+          transaction.onabort = () => reject(transaction.error ?? request?.error);
         });
       }
 
@@ -98,6 +137,34 @@
         // The first read on an upgraded browser preserves the existing localStorage data.
         read: async (key) => (await transact("readonly", (store) => store.get(key))) ?? legacy.read(key),
         write: (key, value) => transact("readwrite", (store) => store.put(value, key)),
+        async update(key, change) {
+          let result;
+          let failure;
+          await transact("readwrite", (store) => {
+            const request = store.get(key);
+            request.onsuccess = () => {
+              try {
+                let previous = request.result;
+                if (previous == null) {
+                  try { previous = legacy.read(key); } catch { /* IndexedDB can still be used. */ }
+                }
+                result = change(previous);
+                for (const [name, value] of result.writes ?? []) store.put(value, name);
+                for (const name of result.removals ?? []) store.delete(name);
+                store.put(result.value, key);
+              } catch (error) {
+                failure = error;
+                store.transaction.abort();
+              }
+            };
+          }).catch((error) => {
+            throw failure ?? error;
+          });
+          for (const name of result.removals ?? []) {
+            try { localStorage.removeItem(name); } catch { /* localStorage may be unavailable. */ }
+          }
+          return result.value;
+        },
       };
     } catch {
       return legacy;
@@ -105,13 +172,20 @@
   }
 
   async function readSaved() {
+    let projects = [];
     try {
-      const saved = await storage.read(storageKey);
-      if (saved) return M.loadChart(saved);
-    } catch {
-      return M.sampleChart();
-    }
-    return M.sampleChart();
+      const index = await storage.read(projectsKey);
+      if (Array.isArray(index?.projects)) {
+        projects = index.projects;
+        const active = projects.find(({ id }) => id === index.active)?.id;
+        const chart = active ? M.loadChart(await storage.read(projectKey(active))) : M.newChart("Новая схема", 14, 18);
+        return { projects, active, chart };
+      }
+      const previous = await storage.read(storageKey);
+      if (previous) return { projects, chart: M.loadChart(previous), migrate: true };
+      return { projects, chart: M.sampleChart(), initialize: true };
+    } catch { /* Keep the editor available if a saved project cannot be read. */ }
+    return { projects, chart: M.sampleChart() };
   }
 
   async function readLibrary() {
@@ -149,8 +223,25 @@
   }
 
   async function save() {
+    const id = chartId;
+    const project = { id, name: chart.title };
+    const data = M.serializeChart(M.cloneChart(chart));
     try {
-      await storage.write(storageKey, M.serializeChart(chart));
+      const index = await storage.update(projectsKey, (previous) => {
+        const existing = Array.isArray(previous?.projects) ? previous.projects : [];
+        const others = existing.filter((item) => item.id !== id);
+        if (knownProjects.has(id) && others.length === existing.length) {
+          throw new Error("Схема уже удалена.");
+        }
+        return {
+          value: { active: id, projects: [...others, project] },
+          writes: [[projectKey(id), data]],
+          removals: migrateChart ? [storageKey] : [],
+        };
+      });
+      knownProjects.add(id);
+      projects = index.projects;
+      migrateChart = false;
       chartSaved = true;
     } catch {
       chartSaved = false;
@@ -568,11 +659,11 @@
     renderSelectionCount();
   }
 
-  function commit(previous, resetInputs = false) {
-    undo.push(previous);
+  function commit(previous, resetInputs = false, previousId = chartId) {
+    undo.push({ id: previousId, chart: previous });
     let retainedCells = 0;
     for (let i = undo.length - 1; i >= 0; i--) {
-      retainedCells += undo[i].rows * undo[i].cols;
+      retainedCells += undo[i].chart.rows * undo[i].chart.cols;
       if (retainedCells > 4000000 || undo.length - i > 60) {
         undo.splice(0, i + 1);
         break;
@@ -583,27 +674,29 @@
     syncDocument(resetInputs);
   }
 
-  function replaceChart(next) {
+  function replaceChart(next, nextId = chartId) {
     const previous = chart;
+    const previousId = chartId;
     chart = next;
+    chartId = nextId;
+    resetChartSelection();
+    if (mode === "select" || mode === "paste") mode = "brush";
+    commit(previous, true, previousId);
+  }
+
+  function resetChartSelection() {
     strokeFeedback = null;
     selection = null;
     selectionStart = null;
     selectedAxis = null;
     hover = null;
-    if (mode === "select" || mode === "paste") mode = "brush";
-    commit(previous, true);
   }
 
   function moveThroughHistory(from, to) {
     if (!from.length || gesture) return;
-    to.push(chart);
-    chart = from.pop();
-    strokeFeedback = null;
-    selection = null;
-    selectionStart = null;
-    selectedAxis = null;
-    hover = null;
+    to.push({ id: chartId, chart });
+    ({ id: chartId, chart } = from.pop());
+    resetChartSelection();
     save();
     syncDocument();
   }
@@ -1419,7 +1512,7 @@
     if (event.submitter?.value === "cancel") return;
     event.preventDefault();
     const data = new FormData(event.target);
-    replaceChart(M.newChart(String(data.get("title")), Number(data.get("rows")), Number(data.get("cols"))));
+    replaceChart(M.newChart(String(data.get("title")), Number(data.get("rows")), Number(data.get("cols"))), newProjectId());
     byId("new-dialog").close();
     setZoom(100);
   });
@@ -1431,7 +1524,7 @@
       try {
         const tools = await (knitTools ??= import("./knit-preview.mjs?v=3")
           .then(({ setup }) => setup((next) => {
-            replaceChart(next);
+            replaceChart(next, newProjectId());
             setZoom(100);
             notify("Схема открыта. К предыдущей можно вернуться через «Отменить».");
           }))
@@ -1459,7 +1552,150 @@
     }
     tools.openPreview(chart, region);
   });
-  byId("open-project").addEventListener("click", () => byId("import-file").click());
+  function savedProjectRow({ name, detail, active, openProject, deleteProject }) {
+    const row = document.createElement("li");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "button quiet saved-project-open";
+    if (active) open.setAttribute("aria-current", "true");
+    const title = document.createElement("span");
+    title.className = "saved-project-name";
+    title.textContent = name;
+    open.append(title);
+    if (detail) {
+      const label = document.createElement("span");
+      label.className = "saved-project-detail";
+      label.textContent = detail;
+      open.append(label);
+    }
+    open.addEventListener("click", openProject);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon-button saved-project-delete";
+    remove.title = `Удалить схему «${name}»`;
+    remove.setAttribute("aria-label", remove.title);
+    remove.setAttribute("aria-haspopup", "dialog");
+    const icon = document.createElement("span");
+    icon.dataset.icon = "trash";
+    icon.innerHTML = D.icon("trash");
+    remove.append(icon);
+    remove.addEventListener("click", deleteProject);
+    row.append(open, remove);
+    return row;
+  }
+
+  function confirmProjectDeletion(chooser, name, note) {
+    const dialog = byId("delete-project-dialog");
+    byId("delete-project-message").textContent = `Вы уверены, что хотите удалить схему «${name}»?`;
+    byId("delete-project-note").textContent = note;
+    dialog.returnValue = "";
+    return new Promise((resolve) => {
+      const cancel = () => dialog.close();
+      chooser.addEventListener("close", cancel, { once: true });
+      dialog.addEventListener("close", () => {
+        chooser.removeEventListener("close", cancel);
+        resolve(chooser.open && dialog.returnValue === "delete");
+      }, { once: true });
+      dialog.showModal();
+    });
+  }
+
+  const editorChooser = byId("editor-open-dialog");
+  const closeEditorChooser = editorChooser.querySelector("[data-close]");
+  const editorOpenOptions = byId("editor-open-options");
+  const editorUpload = byId("editor-upload-json");
+  const editorOpenError = byId("editor-open-error");
+  const editorProjectList = byId("editor-projects");
+  let editorProjectBusy = false;
+
+  function renderEditorProjects() {
+    editorProjectList.replaceChildren(...projects.slice().reverse().map(({ id, name }) => savedProjectRow({
+      name,
+      active: id === chartId,
+      openProject: () => runEditorProjectAction(async () => {
+        if (id !== chartId) {
+          replaceChart(M.loadChart(await storage.read(projectKey(id))), id);
+          setZoom(100);
+        }
+        editorChooser.close();
+      }, "Не удалось открыть сохранённую схему."),
+      deleteProject: async () => {
+        if (!await confirmProjectDeletion(editorChooser, name, "Схема будет удалена из сохранённых в редакторе.")) return;
+        await runEditorProjectAction(() => deleteEditorProject(id), "Не удалось удалить схему. Попробуйте ещё раз.");
+        if (editorChooser.open && !editorProjectList.contains(document.activeElement)) {
+          (editorProjectList.querySelector("button") ?? editorUpload).focus();
+        }
+      },
+    })));
+    byId("editor-saved-empty").hidden = Boolean(projects.length);
+  }
+
+  async function runEditorProjectAction(action, failure) {
+    if (editorProjectBusy) return;
+    const focused = document.activeElement;
+    editorProjectBusy = editorOpenOptions.disabled = closeEditorChooser.disabled = true;
+    editorOpenError.textContent = "";
+    try {
+      await action();
+    } catch {
+      editorOpenError.textContent = failure;
+    } finally {
+      editorProjectBusy = editorOpenOptions.disabled = closeEditorChooser.disabled = false;
+      if (editorChooser.open && focused?.isConnected) focused.focus();
+    }
+  }
+
+  async function deleteEditorProject(id) {
+    const isActive = id === chartId;
+    const index = await storage.update(projectsKey, (previous) => {
+      const remaining = (previous?.projects ?? []).filter((project) => project.id !== id);
+      const active = previous?.active === id ? remaining.at(-1)?.id : previous?.active;
+      return { value: { active, projects: remaining }, removals: [projectKey(id)] };
+    });
+    projects = index.projects;
+    for (const history of [undo, redo]) {
+      for (let index = history.length - 1; index >= 0; index--) {
+        if (history[index].id === id) history.splice(index, 1);
+      }
+    }
+    if (isActive) {
+      const nextId = index.active;
+      let next;
+      if (nextId) {
+        try { next = M.loadChart(await storage.read(projectKey(nextId))); } catch { /* Open a blank chart if the next one is unavailable. */ }
+      }
+      chartId = next ? nextId : newProjectId();
+      chart = next ?? M.newChart("Новая схема", 14, 18);
+      resetChartSelection();
+      syncDocument();
+      setZoom(100);
+      chartSaved = true;
+      updateSaveStatus();
+    } else {
+      updateTools();
+    }
+    renderEditorProjects();
+  }
+
+  byId("open-project").addEventListener("click", () => {
+    editorOpenError.textContent = "";
+    renderEditorProjects();
+    editorChooser.showModal();
+    runEditorProjectAction(async () => {
+      const index = await storage.read(projectsKey);
+      if (!Array.isArray(index?.projects) || !editorChooser.open) return;
+      projects = index.projects;
+      for (const { id } of projects) knownProjects.add(id);
+      renderEditorProjects();
+    }, "Не удалось прочитать список сохранённых схем.");
+  });
+  editorChooser.addEventListener("cancel", (event) => {
+    if (editorProjectBusy) event.preventDefault();
+  });
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#knitting") editorChooser.close();
+  });
+  editorUpload.addEventListener("click", () => byId("import-file").click());
   byId("import-file").addEventListener("change", async (event) => {
     const file = event.target.files[0];
     event.target.value = "";
@@ -1481,8 +1717,9 @@
         saveLibrary();
         renderSymbols();
       }
-      replaceChart(imported);
+      replaceChart(imported, newProjectId());
       setZoom(100);
+      editorChooser.close();
       notify("Схема открыта.");
     } catch (error) {
       notify(error.message);
@@ -1591,8 +1828,8 @@
   renderSymbols();
   renderColors();
   syncDocument();
-  save();
-  import("./knit-follow.mjs?v=4").then(({ initKnitFollow }) => initKnitFollow({
+  if (migrateChart || saved.initialize) save();
+  import("./knit-follow.mjs?v=5").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,
@@ -1600,6 +1837,8 @@
     exportCanvas: D.exportCanvas,
     icon: D.icon,
     download,
+    savedProjectRow,
+    confirmProjectDeletion,
   })).catch(() => {
     const button = byId("open-knit-follow");
     button.title = "Режим вязания не загрузился. Обновите страницу.";

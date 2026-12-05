@@ -7,11 +7,11 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=15">
-  <link rel="stylesheet" href="knit-follow.css?v=6">
+  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="knit-follow.css?v=7">
   <script defer src="model.js?v=14"></script>
   <script defer src="drawing.js?v=15"></script>
-  <script defer src="editor.js?v=21"></script>
+  <script defer src="editor.js?v=22"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -23,7 +23,7 @@
       </div>
       <div class="header-actions">
         <button class="button quiet" id="new-project" type="button" title="Новая схема"><span data-icon="plus"></span><span class="action-text">Новая схема</span></button>
-        <button class="button secondary" id="open-project" type="button" title="Открыть проект JSON"><span data-icon="folder"></span><span class="action-text">Открыть</span></button>
+        <button class="button secondary" id="open-project" type="button" title="Открыть схему" aria-haspopup="dialog"><span data-icon="folder"></span><span class="action-text">Открыть</span></button>
         <button class="button primary" id="export-project" type="button"><span data-icon="download"></span>Экспорт</button>
         <input id="import-file" type="file" accept=".json,application/json" hidden>
       </div>
@@ -311,21 +311,44 @@
     </div>
     <dialog id="follow-open-dialog" aria-labelledby="follow-open-title">
       <div class="dialog-heading"><h2 id="follow-open-title">Открыть схему</h2><button type="button" class="icon-button" data-close="follow-open-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
-      <fieldset class="follow-open-options" id="follow-open-options" aria-label="Источники схем">
+      <fieldset class="project-open-options" id="follow-open-options" aria-label="Источники схем">
         <button class="export-option" type="button" id="follow-from-chart"><span class="export-icon" data-icon="grid"></span><strong>Из редактора</strong></button>
         <button class="export-option" type="button" id="follow-upload"><span class="export-icon" data-icon="image"></span><strong>Загрузить картинку</strong></button>
         <input id="follow-file" type="file" accept=".png,.jpg,.jpeg,.webp,.avif,image/png,image/jpeg,image/webp,image/avif" hidden>
         <button class="export-option" type="button" id="follow-upload-json"><span class="export-icon" data-icon="file"></span><strong>Загрузить JSON</strong></button>
         <input id="follow-file-json" type="file" accept=".json,application/json" hidden>
         <button class="button secondary" type="button" id="follow-align" hidden>Настроить ряды открытой картинки</button>
-        <section id="follow-saved" class="follow-saved" aria-labelledby="follow-saved-title" hidden>
+        <section class="saved-projects" aria-labelledby="follow-saved-title">
           <h3 id="follow-saved-title">Сохранённые схемы</h3>
+          <p class="dialog-note" id="follow-saved-empty">Сохранённых схем пока нет.</p>
           <ul id="follow-projects"></ul>
         </section>
       </fieldset>
       <p class="follow-notice" id="follow-open-notice" role="status" hidden></p>
     </dialog>
   </main>
+
+  <dialog id="editor-open-dialog" aria-labelledby="editor-open-title">
+    <div class="dialog-heading"><h2 id="editor-open-title">Открыть схему</h2><button type="button" class="icon-button" data-close="editor-open-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+    <fieldset class="project-open-options" id="editor-open-options" aria-label="Источники схем">
+      <button class="export-option" type="button" id="editor-upload-json"><span class="export-icon" data-icon="file"></span><strong>Загрузить JSON</strong></button>
+      <section class="saved-projects" aria-labelledby="editor-saved-title">
+        <h3 id="editor-saved-title">Сохранённые схемы</h3>
+        <p class="dialog-note" id="editor-saved-empty">Сохранённых схем пока нет.</p>
+        <ul id="editor-projects"></ul>
+      </section>
+    </fieldset>
+    <p class="form-error" id="editor-open-error" role="status"></p>
+  </dialog>
+
+  <dialog id="delete-project-dialog" aria-labelledby="delete-project-title" aria-describedby="delete-project-message delete-project-note">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="delete-project-title">Удалить схему?</h2></div>
+      <p id="delete-project-message"></p>
+      <p class="dialog-note" id="delete-project-note"></p>
+      <div class="dialog-actions"><button class="button secondary" value="cancel" autofocus>Отмена</button><button class="button danger" value="delete">Удалить</button></div>
+    </form>
+  </dialog>
 
   <dialog id="patterns-dialog" aria-labelledby="patterns-title">
     <div class="dialog-heading"><h2 id="patterns-title">Коллекция схем</h2><button class="icon-button" type="button" data-close="patterns-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>

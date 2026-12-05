@@ -210,17 +210,6 @@
 .follow-color-form input[type="range"] { flex: 1; min-width: 55px; }
 .follow-color-form output { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
 
-.follow-open-options { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-.follow-open-options .export-option { margin: 0; grid-template-columns: auto minmax(0, 1fr); }
-.follow-saved { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 9px; }
-.follow-saved h3 { margin: 0 0 5px; font-size: .875rem; color: var(--muted); }
-.follow-saved ul { display: grid; gap: 3px; list-style: none; margin: 0; padding: 0; }
-.follow-saved button {
-  width: 100%; justify-content: space-between; text-align: start;
-}
-.follow-saved button[aria-current="true"] { background: var(--accent-soft); color: var(--accent-dark); }
-.follow-project-name { overflow: hidden; text-overflow: ellipsis; }
-.follow-project-count { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
 #follow-align { justify-self: start; }
 
 @media (max-width: 520px) {

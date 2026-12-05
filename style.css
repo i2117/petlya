@@ -42,6 +42,8 @@ h1, h2, p { margin: 0; }
 .button { min-height: 40px; gap: 8px; padding: 0 13px; }
 .button.primary { background: var(--accent); color: white; border-color: var(--accent); padding-inline: 15px; }
 .button.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+.button.danger { background: #a7334e; color: white; }
+.button.danger:hover { background: #88273d; }
 .button.secondary { border-color: var(--line); background: #fff; }
 .button.secondary:hover:not(:disabled), .button.quiet:hover, .icon-button:hover:not(:disabled), .zoom-level:hover { background: var(--accent-soft); color: var(--accent-dark); }
 .icon-button { width: 36px; height: 36px; padding: 0; flex: 0 0 auto; color: #5d556d; }
@@ -213,6 +215,20 @@ dialog::backdrop { background: #1d132b72; backdrop-filter: blur(2px); }
 .dialog-note, .form-error { margin-top: 13px; font-size: .875rem; color: var(--muted); }
 .form-error { color: #a7334e; }
 .form-error:empty { display: none; }
+.project-open-options { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.project-open-options .export-option { margin: 0; grid-template-columns: auto minmax(0, 1fr); }
+.saved-projects { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 9px; }
+.saved-projects h3 { margin: 0 0 5px; font-size: .875rem; color: var(--muted); }
+.saved-projects .dialog-note { margin-top: 0; }
+.saved-projects ul { display: grid; gap: 3px; list-style: none; margin: 0; padding: 0; }
+.saved-projects li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; }
+.saved-project-open { min-width: 0; justify-content: space-between; text-align: start; }
+.saved-project-open[aria-current="true"] { background: var(--accent-soft); color: var(--accent-dark); }
+.saved-project-name { overflow: hidden; text-overflow: ellipsis; }
+.saved-project-detail { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+.saved-project-delete { width: 40px; height: 40px; }
+.saved-project-delete:hover:not(:disabled) { background: #fae9ed; color: #a7334e; }
+#delete-project-message { overflow-wrap: anywhere; }
 .help-list { padding-left: 22px; }
 .help-list li + li { margin-top: 8px; }
 .export-option { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 11px; text-align: left; padding: 10px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }

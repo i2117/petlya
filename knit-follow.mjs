@@ -49,12 +49,15 @@ async function decode(blob) {
   }
 }
 
-export function initKnitFollow({ storage, getChart, serializeChart, loadChart, exportCanvas, icon, download }) {
+export function initKnitFollow({
+  storage, getChart, serializeChart, loadChart, exportCanvas, icon, download, savedProjectRow, confirmProjectDeletion,
+}) {
   const page = document.getElementById("knit-follow");
   const editorHeader = document.getElementById("editor-header");
   const editorPage = document.getElementById("editor-page");
   const open = document.getElementById("open-knit-follow");
   const chooser = byId("open-dialog");
+  const closeChooser = chooser.querySelector("[data-close]");
   const reader = byId("reader");
   const view = byId("viewport");
   const paper = byId("paper");
@@ -94,45 +97,52 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     }
   }
 
-  function write(key, value, failure) {
-    queue = queue.then(() => storage.write(key, value)).catch(() => notice(failure));
+  function enqueue(action, failure) {
+    queue = queue.then(action).catch(() => notice(failure));
     return queue;
   }
 
-  function saveIndex() {
-    const value = { sessions: sessions.filter(({ temporary }) => !temporary), active: selected?.id };
-    return write(indexKey, value, "Не удалось сохранить прогресс в браузере. Текущий сеанс остаётся открыт.");
+  function saveIndex(activateOnly = false) {
+    const session = selected;
+    if (session.temporary) return;
+    return enqueue(() => storage.update(indexKey, (previous) => {
+      if (!previous?.sessions?.some(({ id }) => id === session.id)) throw new Error("Схема уже удалена.");
+      const sessions = activateOnly ? previous.sessions : previous.sessions.map((saved) => saved.id === session.id ? session : saved);
+      return { value: { sessions, active: session.id } };
+    }), "Не удалось сохранить прогресс в браузере. Текущий сеанс остаётся открыт.");
   }
 
   const marks = initKnitMarks({
     paper,
     onHistory(id, history) {
       sessionMarkHistory.set(id, history);
-      if (!selected.temporary) write(marksKey(id), history, "Не удалось сохранить пометки в браузере.");
+      if (!selected.temporary) enqueue(() => storage.update(indexKey, (previous) => {
+        if (!previous?.sessions?.some((session) => session.id === id)) throw new Error("Схема уже удалена.");
+        return { value: previous, writes: [[marksKey(id), history]] };
+      }), "Не удалось сохранить пометки в браузере.");
     },
-    onPreferences: (value) => write(preferencesKey, value, "Не удалось сохранить палитру пометок в браузере."),
+    onPreferences: (value) => enqueue(() => storage.write(preferencesKey, value), "Не удалось сохранить палитру пометок в браузере."),
   });
 
   function renderProjects() {
-    const items = sessions.slice().reverse().map((session) => {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "button quiet";
-      if (session.id === selected?.id && !draft) button.setAttribute("aria-current", "true");
-      const name = document.createElement("span");
-      name.className = "follow-project-name";
-      name.textContent = session.name;
-      const count = document.createElement("span");
-      count.className = "follow-project-count";
-      count.textContent = `${session.done} / ${session.rows}`;
-      button.append(name, count);
-      button.addEventListener("click", () => task(() => openSaved(session)));
-      item.append(button);
-      return item;
-    });
+    const items = sessions.slice().reverse().map((session) => savedProjectRow({
+      name: session.name,
+      detail: `${session.done} / ${session.rows}`,
+      active: session.id === selected?.id && !draft,
+      openProject: () => task(() => openSaved(session)),
+      deleteProject: async () => {
+        const confirmed = await confirmProjectDeletion(chooser, session.name, "Прогресс вязания и пометки для этой схемы тоже будут удалены.");
+        if (!confirmed) return;
+        const focused = document.activeElement;
+        await task(() => deleteSaved(session), "Не удалось удалить схему. Попробуйте ещё раз.");
+        if (chooser.open) {
+          const target = focused?.isConnected ? focused : byId("projects").querySelector("button") ?? byId("from-chart");
+          target.focus();
+        }
+      },
+    }));
     byId("projects").replaceChildren(...items);
-    byId("saved").hidden = !items.length;
+    byId("saved-empty").hidden = Boolean(items.length);
     byId("align").hidden = selected?.kind !== "image" || Boolean(draft);
   }
 
@@ -228,6 +238,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   function updateActions() {
     byId("open").disabled = busy;
     byId("open-options").disabled = busy;
+    closeChooser.disabled = busy;
     byId("save").disabled = busy || exporting || !selected || Boolean(draft);
   }
 
@@ -320,10 +331,42 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   async function openSaved(session) {
     await loadSession(session);
     chooser.close();
-    await saveIndex();
+    await saveIndex(true);
   }
 
-  async function task(action) {
+  async function deleteSaved(session) {
+    const remaining = sessions.filter(({ id }) => id !== session.id);
+    const isActive = selected?.id === session.id;
+    if (!session.temporary) {
+      await queue;
+      await storage.update(indexKey, (previous) => ({
+        value: {
+          sessions: (previous?.sessions ?? []).filter(({ id }) => id !== session.id),
+          active: previous?.active === session.id ? null : previous?.active,
+        },
+        removals: [imageKey(session.id), marksKey(session.id)],
+      }));
+    }
+    sessions = remaining;
+    sessionImages.delete(session.id);
+    sessionMarkHistory.delete(session.id);
+    if (isActive) {
+      selected = null;
+      marks.setProject(null);
+      if (!draft || draft.id === session.id) clearImage();
+    }
+    render();
+    renderProjects();
+  }
+
+  function clearImage() {
+    finishCornerDrag();
+    if (imageInfo) URL.revokeObjectURL(imageInfo.url);
+    imageInfo = draft = pick = null;
+    image.removeAttribute("src");
+  }
+
+  async function task(action, failure) {
     if (busy) return;
     busy = true;
     updateActions();
@@ -331,7 +374,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     try {
       await action();
     } catch (error) {
-      notice(error.message || "Не удалось открыть схему.");
+      notice(failure || error.message || "Не удалось открыть схему.");
     } finally {
       busy = false;
       updateActions();
@@ -339,18 +382,33 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   }
 
   async function register(session, blob, info) {
+    let matchingSession;
     try {
       if (!storage.supportsBlobs) throw new Error();
-      await storage.write(imageKey(session.id), blob);
+      await queue;
+      await storage.update(indexKey, (previous) => {
+        const saved = previous?.sessions ?? [];
+        matchingSession = saved.find(({ id }) => id === session.id);
+        if (matchingSession) return { value: { sessions: saved, active: session.id } };
+        return {
+          value: { sessions: [...saved, session], active: session.id },
+          writes: [[imageKey(session.id), blob]],
+        };
+      });
     } catch {
+      matchingSession = null;
       sessionImages.set(session.id, blob);
       session.temporary = true;
       notice("Браузер не смог сохранить схему. Она доступна до перезагрузки страницы.");
     }
+    if (matchingSession) {
+      if (info !== imageInfo) URL.revokeObjectURL(info.url);
+      sessions.push(matchingSession);
+      return openSaved(matchingSession);
+    }
     sessions.push(session);
     showSession(session, info);
     chooser.close();
-    await saveIndex();
   }
 
   function update(changes, recenter = false) {
@@ -462,7 +520,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
       ]);
       marks.restore(preferences);
       sessions = Array.isArray(saved?.sessions) ? saved.sessions.filter((session) => !session.temporary) : [];
-      const last = sessions.find(({ id }) => id === saved?.active) ?? sessions.at(-1);
+      const last = saved?.active === null ? null : sessions.find(({ id }) => id === saved?.active) ?? sessions.at(-1);
       if (last) await loadSession(last);
     });
   }
@@ -491,6 +549,9 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   });
   chooser.addEventListener("close", () => {
     if (!page.hidden && !draft && byId("open").disabled) view.focus({ preventScroll: true });
+  });
+  chooser.addEventListener("cancel", (event) => {
+    if (busy) event.preventDefault();
   });
 
   async function openChart(chart) {
@@ -634,12 +695,9 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     render();
   });
   byId("cancel-setup").addEventListener("click", () => task(async () => {
-    finishCornerDrag();
     if (selected) await loadSession(selected);
     else {
-      if (imageInfo) URL.revokeObjectURL(imageInfo.url);
-      imageInfo = draft = pick = null;
-      image.removeAttribute("src");
+      clearImage();
       render();
     }
   }));
