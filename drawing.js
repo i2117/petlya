@@ -624,7 +624,7 @@ const ChartDrawing = (() => {
     throw new Error("Для экспорта такой схемы в PNG скройте легенду.");
   }
 
-  async function exportCanvas(chart) {
+  async function exportCanvas(chart, onLayout) {
     const used = ChartModel.legend(chart);
     if (!await waitForImages(used)) throw new Error("Не удалось загрузить одно из обозначений.");
     const symbols = chart.showLegend ? used : [];
@@ -634,6 +634,7 @@ const ChartDrawing = (() => {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     const { layout, width, height, columns } = exportLayout(chart, items.length, ctx);
+    onLayout?.({ top: (58 + layout.y) / height, bottom: (58 + layout.bottom) / height });
     canvas.width = width;
     canvas.height = height;
     ctx.fillStyle = "white";

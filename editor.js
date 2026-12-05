@@ -94,6 +94,7 @@
       }
 
       return {
+        supportsBlobs: true,
         // The first read on an upgraded browser preserves the existing localStorage data.
         read: async (key) => (await transact("readonly", (store) => store.get(key))) ?? legacy.read(key),
         write: (key, value) => transact("readwrite", (store) => store.put(value, key)),
@@ -1437,4 +1438,13 @@
   renderColors();
   syncDocument();
   save();
+  import("./knit-follow.mjs?v=1").then(({ initKnitFollow }) => initKnitFollow({
+    storage,
+    getChart: () => M.cloneChart(chart),
+    serializeChart: M.serializeChart,
+    exportCanvas: D.exportCanvas,
+  })).catch(() => {
+    const button = byId("open-knit-follow");
+    button.title = "Режим вязания не загрузился. Обновите страницу.";
+  });
 })();

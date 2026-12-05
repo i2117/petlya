@@ -7,10 +7,11 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="knit-follow.css?v=3">
   <script defer src="model.js?v=13"></script>
-  <script defer src="drawing.js?v=12"></script>
-  <script defer src="editor.js?v=16"></script>
+  <script defer src="drawing.js?v=13"></script>
+  <script defer src="editor.js?v=17"></script>
 </head>
 <body>
   <header class="app-header">
@@ -36,6 +37,7 @@
         <button id="rename" class="icon-button rename" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
       </div>
       <div class="document-feature-actions">
+        <button id="open-knit-follow" class="button primary" type="button" aria-controls="knit-follow" disabled><span data-icon="check-circle"></span>Вязать</button>
         <button id="open-patterns" class="button secondary" type="button"><span data-icon="list"></span>Коллекция схем</button>
         <button id="open-knit-preview" class="button secondary" type="button"><span data-icon="image"></span>Предпросмотр</button>
       </div>
@@ -193,6 +195,92 @@
       </aside>
     </div>
   </main>
+
+  <dialog id="knit-follow" aria-labelledby="follow-title">
+    <div class="follow-layout">
+      <header class="follow-head">
+        <div class="follow-heading">
+          <div><span class="follow-kicker">ПЕТЛЯ · РЕЖИМ ВЯЗАНИЯ</span><h2 id="follow-title">Вязать по схеме</h2></div>
+          <button id="follow-close" class="icon-button" type="button" data-close="knit-follow" aria-label="Вернуться в редактор" title="Вернуться в редактор"><span data-icon="close"></span></button>
+        </div>
+        <div class="follow-sources">
+          <button class="button secondary" type="button" id="follow-from-chart"><span data-icon="grid"></span>Из редактора</button>
+          <button class="button secondary" type="button" id="follow-upload"><span data-icon="image"></span>Загрузить картинку</button>
+          <input id="follow-file" type="file" accept=".png,.jpg,.jpeg,.webp,.avif,image/png,image/jpeg,image/webp,image/avif" hidden>
+          <select id="follow-projects" aria-label="Сохранённые схемы вязания" hidden></select>
+        </div>
+        <p class="follow-notice" id="follow-notice" role="status" hidden></p>
+      </header>
+      <section class="follow-empty" id="follow-empty">
+        <span class="follow-empty-icon" data-icon="image"></span>
+        <h3>Схема под рукой</h3>
+        <p>Загрузите PNG, JPG, WebP или AVIF либо откройте схему из редактора. Отмечайте провязанные ряды, а «Петля» запомнит, где вы остановились.</p>
+      </section>
+      <div class="follow-reader" id="follow-reader" hidden>
+        <div class="follow-tools">
+          <div class="follow-modes" id="follow-modes" aria-label="Вид схемы" role="group">
+            <button type="button" id="follow-overview" aria-pressed="true">Вся схема</button>
+            <button type="button" id="follow-focus" aria-pressed="false">Линейка</button>
+          </div>
+          <div class="follow-view-actions">
+            <button type="button" class="button secondary follow-compact" id="follow-align" hidden>Границы рядов</button>
+            <button type="button" class="button secondary follow-compact" id="follow-center" title="Прокрутить к текущему ряду">К ряду</button>
+            <div class="follow-zoom" role="group" aria-label="Масштаб схемы">
+              <button class="icon-button" id="follow-zoom-out" type="button" aria-label="Уменьшить масштаб"><span data-icon="minus"></span></button>
+              <button class="zoom-level" id="follow-fit" type="button" aria-label="Вписать схему по ширине" title="Вписать по ширине">По ширине</button>
+              <button class="icon-button" id="follow-zoom-in" type="button" aria-label="Увеличить масштаб"><span data-icon="plus"></span></button>
+            </div>
+          </div>
+        </div>
+        <form id="follow-setup" class="follow-setup" hidden>
+          <div class="follow-setup-settings">
+            <label>Рядов на схеме <input id="follow-rows" type="number" min="1" max="1000" value="20" required></label>
+            <label>Начинать <select id="follow-direction"><option value="up">Снизу</option><option value="down">Сверху</option></select></label>
+            <button type="button" class="button secondary follow-compact" id="follow-pick">Указать границы</button>
+          </div>
+          <p id="follow-setup-tip" aria-live="polite"></p>
+          <div class="follow-setup-actions">
+            <button type="button" class="button quiet follow-compact" id="follow-cancel-setup">Отмена</button>
+            <button type="submit" class="button primary follow-compact" id="follow-save-setup">Начать вязать</button>
+          </div>
+        </form>
+        <div class="follow-viewport" id="follow-viewport" tabindex="0" role="region" aria-label="Схема вязания" aria-describedby="follow-keyboard">
+          <div class="follow-paper-wrap">
+            <div class="follow-paper" id="follow-paper">
+              <img id="follow-image" alt="Схема вязания" draggable="false">
+              <div class="follow-overlay" aria-hidden="true">
+                <div id="follow-done-band" class="follow-done-band" hidden></div>
+                <div id="follow-shade-top" class="follow-shade" hidden></div>
+                <div id="follow-shade-bottom" class="follow-shade" hidden></div>
+                <div id="follow-active-band" class="follow-active-band" hidden></div>
+                <div id="follow-guide" class="follow-guide" hidden></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <footer class="follow-footer" id="follow-footer">
+          <div class="follow-progress">
+            <div class="follow-progress-line"><strong id="follow-current" aria-live="polite">Ряд 1</strong><span id="follow-count">0 из 0 рядов · 0%</span></div>
+            <progress id="follow-progress" value="0" max="1" aria-label="Провязанные ряды"></progress>
+          </div>
+          <div class="follow-buttons">
+            <button type="button" class="button secondary" id="follow-undo" aria-label="Отменить последний провязанный ряд" title="Отменить последний ряд"><span data-icon="undo"></span>Назад</button>
+            <button type="button" class="button primary" id="follow-next" aria-describedby="follow-keyboard"><span data-icon="check-circle"></span>Ряд провязан</button>
+          </div>
+          <div class="follow-options">
+            <button type="button" id="follow-set-progress" aria-controls="follow-progress-form" aria-expanded="false">Уже связано…</button>
+            <label id="follow-awake-wrap" hidden><input id="follow-awake" type="checkbox"> Не гасить экран</label>
+            <span id="follow-keyboard">Пробел на схеме — отметить ряд</span>
+          </div>
+          <form id="follow-progress-form" class="follow-progress-form" hidden>
+            <label>Провязано рядов <input id="follow-progress-input" type="number" min="0" required></label>
+            <button type="button" class="button quiet follow-compact" id="follow-cancel-progress">Отмена</button>
+            <button type="submit" class="button secondary follow-compact">Применить</button>
+          </form>
+        </footer>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="patterns-dialog" aria-labelledby="patterns-title">
     <div class="dialog-heading"><h2 id="patterns-title">Коллекция схем</h2><button class="icon-button" type="button" data-close="patterns-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
