@@ -8,10 +8,10 @@
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=16">
-  <link rel="stylesheet" href="knit-follow.css?v=7">
-  <script defer src="model.js?v=14"></script>
-  <script defer src="drawing.js?v=15"></script>
-  <script defer src="editor.js?v=22"></script>
+  <link rel="stylesheet" href="knit-follow.css?v=8">
+  <script defer src="model.js?v=15"></script>
+  <script defer src="drawing.js?v=16"></script>
+  <script defer src="editor.js?v=23"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -229,6 +229,7 @@
       <form id="follow-setup" class="follow-setup" hidden>
         <div class="follow-setup-settings">
           <label>Рядов на схеме <input id="follow-rows" type="number" min="1" max="1000" required></label>
+          <label>Петель в ряду <input id="follow-cols" type="number" min="1" max="1000" required></label>
           <label>Начинать <select id="follow-direction"><option value="up">Снизу</option><option value="down">Сверху</option></select></label>
           <button type="button" class="button secondary" id="follow-pick" aria-pressed="false">Указать границы</button>
         </div>
@@ -242,6 +243,7 @@
         <div class="follow-paper-wrap">
           <div class="follow-paper" id="follow-paper">
             <img id="follow-image" alt="Схема вязания" draggable="false">
+            <canvas id="follow-stitch-layer" class="follow-stitch-layer" aria-hidden="true" hidden></canvas>
             <canvas id="follow-mark-layer" class="follow-mark-layer" aria-hidden="true"></canvas>
             <div class="follow-overlay" aria-hidden="true">
               <div id="follow-shade-top" class="follow-shade" hidden></div>
@@ -267,12 +269,14 @@
           </div>
           <button type="button" class="button secondary follow-go" id="follow-set-progress" aria-haspopup="dialog" aria-label="Перейти к…" title="Перейти к…"><span data-icon="go-to"></span><span class="follow-go-label">Перейти к…</span></button>
           <button type="button" class="icon-button follow-framed" id="follow-center" aria-label="К текущему ряду" title="К текущему ряду"><span data-icon="current-row"></span></button>
+          <button type="button" class="icon-button follow-framed" id="follow-stitches" aria-pressed="false" aria-label="Отмечать провязанные петли" title="Отмечать провязанные петли"><span data-icon="check-circle"></span></button>
           <div class="follow-mark-actions" role="group" aria-label="Пометки">
             <button type="button" class="icon-button follow-framed" id="follow-marks" aria-controls="follow-mark-tools" aria-pressed="false" aria-label="Пометки" title="Пометки"><span data-icon="pencil"></span></button>
             <button type="button" class="icon-button follow-framed" id="follow-palette" aria-haspopup="dialog" aria-label="Палитра пометок" title="Палитра пометок"><span class="follow-swatch"><span id="follow-swatch-color"></span></span></button>
           </div>
         </div>
         <div class="follow-view-actions">
+          <button class="button secondary follow-statistics-button follow-framed" id="follow-statistics" type="button" aria-haspopup="dialog" aria-label="Статистика" title="Статистика"><span data-icon="statistics"></span><span class="follow-statistics-label">Статистика</span></button>
           <div class="follow-zoom" role="group" aria-label="Масштаб схемы">
             <button class="icon-button" id="follow-zoom-out" type="button" aria-label="Уменьшить масштаб" title="Уменьшить масштаб"><span data-icon="minus"></span></button>
             <button class="zoom-level" id="follow-fit" type="button" aria-label="Вписать схему по ширине" title="Вписать схему по ширине">100%</button>
@@ -297,6 +301,15 @@
           <label class="field">Номер ряда<input id="follow-progress-input" type="number" min="1" required></label>
           <div class="dialog-actions"><button type="submit" class="button primary">Перейти</button></div>
         </form>
+      </dialog>
+
+      <dialog id="follow-statistics-dialog" aria-labelledby="follow-statistics-title">
+        <div class="dialog-heading"><h2 id="follow-statistics-title">Статистика</h2><button type="button" class="icon-button" data-close="follow-statistics-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
+        <dl class="follow-statistics-list">
+          <div><dt>Всего петель</dt><dd id="follow-total-stitches"></dd></div>
+          <div><dt>Провязано петель</dt><dd id="follow-worked-stitches"></dd></div>
+          <div><dt>Процент провязанных петель</dt><dd id="follow-worked-percent"></dd></div>
+        </dl>
       </dialog>
 
       <dialog id="follow-palette-dialog" aria-labelledby="follow-palette-title">

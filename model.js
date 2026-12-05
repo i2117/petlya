@@ -2,12 +2,14 @@
 
 const ChartModel = (() => {
   const maxSize = 500;
+  const emptyCellSymbol = "no-stitch";
   const rowLabelModes = ["left", "right", "both", "even-left", "odd-left"];
   const basicSymbols = [
     { id: "knit", label: "Лицевая петля" },
     { id: "purl", label: "Изнаночная петля" },
     { id: "purl-line", label: "Изнаночная петля (черта)" },
     { id: "yarn-over", label: "Накид" },
+    { id: emptyCellSymbol, label: "Пустая клетка" },
   ].map((symbol) => ({ ...symbol, category: "basic" }));
 
   const legacyBasics = [
@@ -18,7 +20,6 @@ const ChartModel = (() => {
     { id: "m1l", label: "Прибавка влево", mirror: "m1r" },
     { id: "slip", label: "Снятая петля" },
     { id: "twisted", label: "Скрещённая лицевая" },
-    { id: "no-stitch", label: "Нет петли" },
     { id: "edge", label: "Кромочная петля" },
   ];
   // Source rectangles in the two submitted symbol sheets.
@@ -497,5 +498,5 @@ const ChartModel = (() => {
     return [...builtinList, ...Object.values(chart.definitions)].filter((definition) => used.has(definition.id));
   }
 
-  return { maxSize, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, deleteColumns, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
+  return { maxSize, emptyCellSymbol, symbolList, validSize, validColor, widthOf, heightOf, definitionFor, readDefinition, newChart, sampleChart, loadChart, serializeChart, cloneChart, bounds, paint, fillArea, resize, insertLine, deleteColumns, copyBlock, loadBlock, serializeBlock, transformBlock, insertBlock, eraseBlock, legend };
 })();

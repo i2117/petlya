@@ -214,7 +214,7 @@ function matchGrid(rowPeaks, columnPeaks, width, height) {
       const y = align(row, col, height);
       const x = align(col, row, width);
       if (!x || !y) continue;
-      const grid = { rows: y.intervals, top: y.start, bottom: y.end, left: x.start, right: x.end };
+      const grid = { rows: y.intervals, cols: x.intervals, top: y.start, bottom: y.end, left: x.start, right: x.end };
       matches.push({ grid, score: Math.sqrt(row.score * col.score) });
     }
   }
@@ -307,7 +307,8 @@ function analyzeGrid(pixels, width, height) {
   // of contrast contribute to the periodic pattern inside it.
   for (const { score, ...frame } of candidateFrames(rowPeaks, columnPeaks)) {
     const rows = countInsideFrame(pixels, width, height, frame, false);
-    if (rows && countInsideFrame(pixels, width, height, frame, true)) return { grid: { ...frame, rows } };
+    const cols = countInsideFrame(pixels, width, height, frame, true);
+    if (rows && cols) return { grid: { ...frame, rows, cols } };
   }
   return null;
 }
@@ -322,8 +323,8 @@ export function findGrid(imageData) {
     result = analyzeGrid(pixels, width, height);
   }
   if (!result?.grid) return null;
-  const { rows, top, bottom, left, right } = result.grid;
-  return { rows, top: top / height, bottom: bottom / height, left: left / width, right: right / width };
+  const { rows, cols, top, bottom, left, right } = result.grid;
+  return { rows, cols, top: top / height, bottom: bottom / height, left: left / width, right: right / width };
 }
 
 export async function recognizeGrid(image) {

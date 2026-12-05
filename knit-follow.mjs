@@ -1,5 +1,8 @@
 import { exportMarkedPng, initKnitMarks } from "./knit-marks.mjs?v=2";
-import { recognizeGrid } from "./knit-grid.mjs?v=1";
+import { recognizeGrid } from "./knit-grid.mjs?v=2";
+import {
+  chartStitchGrid, editStitchRange, paintStitchRow, resizeStitchEdits, setRowsDone, stitchIsDone, stitchStats,
+} from "./knit-stitches.mjs?v=1";
 
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
@@ -12,6 +15,8 @@ const minZoom = .25;
 const maxZoom = 24;
 const byId = (name) => document.getElementById(`follow-${name}`);
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const numberFormat = new Intl.NumberFormat("ru");
+const percentFormat = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 2 });
 
 export function followBands({ top, bottom, rows, direction, done }) {
   const step = (bottom - top) / rows;
@@ -50,7 +55,7 @@ async function decode(blob) {
 }
 
 export function initKnitFollow({
-  storage, getChart, serializeChart, loadChart, exportCanvas, icon, download, savedProjectRow, confirmProjectDeletion,
+  storage, getChart, serializeChart, loadChart, emptyCellSymbol, exportCanvas, icon, download, savedProjectRow, confirmProjectDeletion,
 }) {
   const page = document.getElementById("knit-follow");
   const editorHeader = document.getElementById("editor-header");
@@ -64,10 +69,15 @@ export function initKnitFollow({
   const image = byId("image");
   const setup = byId("setup");
   const rowsInput = byId("rows");
+  const colsInput = byId("cols");
   const gridFrame = byId("grid-frame");
   const gridHandles = byId("grid-handles");
   const progress = byId("progress-dialog");
   const progressInput = byId("progress-input");
+  const statistics = byId("statistics-dialog");
+  const stitchTool = byId("stitches");
+  const stitchLayer = byId("stitch-layer");
+  const stitchContext = stitchLayer.getContext("2d");
   const fullscreen = byId("fullscreen");
   const awake = byId("awake");
   const next = byId("next");
@@ -85,6 +95,7 @@ export function initKnitFollow({
   let exporting = false;
   let pick = null;
   let cornerDrag = null;
+  let stitchDrag = null;
   let lock = null;
   let requestingLock = false;
   let editorScroll = 0;
@@ -123,6 +134,34 @@ export function initKnitFollow({
     },
     onPreferences: (value) => enqueue(() => storage.write(preferencesKey, value), "Не удалось сохранить палитру пометок в браузере."),
   });
+
+  function paintStitches(data) {
+    stitchLayer.hidden = !data?.cols;
+    if (!data?.cols) return;
+    const { left = 0, right = 1, top, bottom, rows, cols } = data;
+    if (stitchLayer.width !== cols) stitchLayer.width = cols;
+    if (stitchLayer.height !== rows) stitchLayer.height = rows;
+    Object.assign(stitchLayer.style, {
+      left: `${left * 100}%`, top: `${top * 100}%`, width: `${(right - left) * 100}%`, height: `${(bottom - top) * 100}%`,
+    });
+    stitchContext.fillStyle = "#7144ce70";
+    for (let row = 0; row < rows; row++) paintStitchRow(stitchContext, data, row, stitchDrag);
+  }
+
+  function cancelStitchDrag() {
+    if (!stitchDrag) return;
+    const { pointer, row } = stitchDrag;
+    stitchDrag = null;
+    paintStitchRow(stitchContext, selected, row);
+    if (paper.hasPointerCapture(pointer)) paper.releasePointerCapture(pointer);
+  }
+
+  function setStitchTool(active) {
+    cancelStitchDrag();
+    if (active) marks.setTool(null);
+    paper.toggleAttribute("data-stitching", active);
+    stitchTool.setAttribute("aria-pressed", String(active));
+  }
 
   function renderProjects() {
     const items = sessions.slice().reverse().map((session) => savedProjectRow({
@@ -166,19 +205,23 @@ export function initKnitFollow({
     paper.style.width = `${width}px`;
     const height = paper.getBoundingClientRect().height;
     marks.resize(width, height);
-    if (draft) paintRowGuides(height);
+    if (draft) paintGridGuides(width, height);
     byId("fit").textContent = `${Math.round(zoom * 100)}%`;
     byId("zoom-out").disabled = zoom <= minZoom;
     byId("zoom-in").disabled = zoom >= maxZoom;
   }
 
-  function paintRowGuides(height = paper.getBoundingClientRect().height) {
+  function paintGridGuides(width = paper.clientWidth, height = paper.clientHeight) {
     if (!draft) return;
+    const { left = 0, right = 1, top, bottom } = draft;
     const rows = rowsInput.valueAsNumber;
-    const spacing = (draft.bottom - draft.top) * height / rows;
-    const show = rowsInput.validity.valid && spacing >= 6;
-    gridFrame.toggleAttribute("data-show-rows", show);
-    if (show) gridFrame.style.setProperty("--follow-row-step", `${100 / rows}%`);
+    const cols = colsInput.valueAsNumber;
+    const showRows = rowsInput.validity.valid && (bottom - top) * height / rows >= 6;
+    const showCols = colsInput.validity.valid && (right - left) * width / cols >= 6;
+    gridFrame.toggleAttribute("data-show-rows", showRows);
+    gridFrame.toggleAttribute("data-show-cols", showCols);
+    if (showRows) gridFrame.style.setProperty("--follow-row-step", `${100 / rows}%`);
+    if (showCols) gridFrame.style.setProperty("--follow-col-step", `${100 / cols}%`);
   }
 
   function paintGridFrame() {
@@ -189,7 +232,7 @@ export function initKnitFollow({
     for (const [side, position] of Object.entries({ top, right, bottom, left })) {
       gridHandles.style.setProperty(`--grid-${side}`, `${position * 100}%`);
     }
-    paintRowGuides();
+    paintGridGuides();
   }
 
   function moveCorner(vertical, horizontal, x, y) {
@@ -240,6 +283,7 @@ export function initKnitFollow({
     byId("open-options").disabled = busy;
     closeChooser.disabled = busy;
     byId("save").disabled = busy || exporting || !selected || Boolean(draft);
+    stitchTool.disabled = byId("statistics").disabled = busy;
   }
 
   function render() {
@@ -249,6 +293,7 @@ export function initKnitFollow({
     setup.hidden = !draft;
     byId("footer").hidden = !data;
     byId("row-actions").hidden = !selected || Boolean(draft);
+    byId("statistics").hidden = !selected || Boolean(draft);
     fullscreen.hidden = Boolean(draft);
     byId("modes").hidden = byId("progress").hidden = !selected || Boolean(draft);
     gridHandles.hidden = !draft || Boolean(pick);
@@ -258,6 +303,7 @@ export function initKnitFollow({
     byId("fit").setAttribute("aria-label", fitLabel);
     updateActions();
     byId("title").textContent = draft ? "Настройка картинки" : data?.name ?? "Вязание";
+    paintStitches(draft ? null : selected);
     if (!data) return;
     image.alt = `Схема вязания «${data.name}»`;
     const band = byId("active-band");
@@ -267,9 +313,10 @@ export function initKnitFollow({
       byId("pick").textContent = pick ? "Отменить выбор" : "Указать границы";
       byId("pick").setAttribute("aria-pressed", String(Boolean(pick)));
       const tips = {
-        recognized: "Сетка найдена. Проверьте число рядов и при необходимости перетащите углы рамки.",
-        unknown: "Не удалось распознать сетку. Введите число рядов и при необходимости укажите границы.",
-        edited: "Проверьте число рядов. Для уточнения границ перетащите углы рамки.",
+        recognized: "Сетка найдена. Проверьте число рядов и петель в ряду. Углы рамки можно перетащить.",
+        unknown: "Введите число рядов и петель в ряду. При необходимости укажите границы сетки.",
+        edited: "Проверьте размеры сетки. Для уточнения границ перетащите углы рамки.",
+        "missing-columns": "Укажите число петель в ряду, чтобы отмечать петли и видеть статистику.",
       };
       byId("setup-tip").textContent = pick?.corner
         ? "Нажмите на противоположный угол сетки."
@@ -297,9 +344,11 @@ export function initKnitFollow({
       paintBand(byId("shade-bottom"), focus && !completed ? current[1] : 1, 1);
       byId("overview").setAttribute("aria-pressed", String(!focus));
       byId("focus").setAttribute("aria-pressed", String(focus));
-      byId("current").textContent = completed ? "Схема провязана" : `Ряд ${1 + data.done * data.step}`;
+      const hasUnmarked = completed && Object.values(data.stitchEdits ?? {}).some((row) => Object.values(row).includes(false));
+      byId("current").textContent = !completed ? `Ряд ${1 + data.done * data.step}`
+        : hasUnmarked ? "Есть непровязанные петли" : "Схема провязана";
       byId("count").textContent = `${data.done} / ${data.rows}`;
-      byId("count").setAttribute("aria-label", `Провязано рядов: ${data.done} из ${data.rows}`);
+      byId("count").setAttribute("aria-label", `Пройдено рядов: ${data.done} из ${data.rows}`);
       next.disabled = completed;
       undo.disabled = data.done === 0;
     }
@@ -308,6 +357,7 @@ export function initKnitFollow({
 
   function showSession(session, info, history) {
     finishCornerDrag();
+    setStitchTool(false);
     if (draft) zoom = 1;
     selected = session;
     draft = null;
@@ -319,19 +369,28 @@ export function initKnitFollow({
     currentCenter();
   }
 
-  async function loadSession(session) {
+  async function loadSession(session, chartGrid) {
     const [blob, history] = await Promise.all([
       sessionImages.get(session.id) ?? (storage.supportsBlobs && storage.read(imageKey(session.id))),
       sessionMarkHistory.get(session.id) ?? (!session.temporary && storage.read(marksKey(session.id))),
     ]);
     if (!(blob instanceof Blob)) throw new Error("Картинка этой схемы недоступна. Загрузите её ещё раз.");
-    showSession(session, await decode(blob), history);
+    const info = await decode(blob);
+    if (chartGrid) session = { ...session, ...chartGrid };
+    else if (session.kind === "chart" && !session.cols) {
+      // The original editor exports used square cells and saved the exact bounds of the grid.
+      const gridWidth = ((session.right ?? 1) - (session.left ?? 0)) * info.width;
+      const gridHeight = (session.bottom - session.top) * info.height;
+      session = { ...session, cols: clamp(Math.round(session.rows * gridWidth / gridHeight), 1, 500) };
+    }
+    sessions = sessions.map((saved) => saved.id === session.id ? session : saved);
+    showSession(session, info, history);
   }
 
-  async function openSaved(session) {
-    await loadSession(session);
+  async function openSaved(session, chartGrid) {
+    await loadSession(session, chartGrid);
     chooser.close();
-    await saveIndex(true);
+    await saveIndex(!chartGrid);
   }
 
   async function deleteSaved(session) {
@@ -351,6 +410,7 @@ export function initKnitFollow({
     sessionImages.delete(session.id);
     sessionMarkHistory.delete(session.id);
     if (isActive) {
+      setStitchTool(false);
       selected = null;
       marks.setProject(null);
       if (!draft || draft.id === session.id) clearImage();
@@ -404,7 +464,9 @@ export function initKnitFollow({
     if (matchingSession) {
       if (info !== imageInfo) URL.revokeObjectURL(info.url);
       sessions.push(matchingSession);
-      return openSaved(matchingSession);
+      const chartGrid = session.kind === "chart" && !matchingSession.emptyStitches
+        ? { cols: session.cols, emptyStitches: session.emptyStitches } : undefined;
+      return openSaved(matchingSession, chartGrid);
     }
     sessions.push(session);
     showSession(session, info);
@@ -425,7 +487,8 @@ export function initKnitFollow({
     const done = clamp(selected.done + delta, 0, selected.rows);
     if (done === selected.done) return;
     const focused = document.activeElement;
-    update({ done }, true);
+    cancelStitchDrag();
+    update(setRowsDone(selected, done), true);
     if (focused === next && next.disabled) undo.focus({ preventScroll: true });
     if (focused === undo && undo.disabled) next.focus({ preventScroll: true });
   }
@@ -433,15 +496,17 @@ export function initKnitFollow({
   function startSetup(data, gridStatus = "edited") {
     chooser.close();
     finishCornerDrag();
+    setStitchTool(false);
     draft = { ...data, gridStatus };
     pick = null;
     marks.setProject(null);
     zoom = 1;
     rowsInput.value = data.rows ?? "";
+    colsInput.value = data.cols ?? "";
     byId("direction").value = data.direction;
     render();
     currentCenter();
-    if (!page.hidden) byId("rows").focus({ preventScroll: true });
+    if (!page.hidden) (gridStatus === "missing-columns" ? colsInput : rowsInput).focus({ preventScroll: true });
   }
 
   function releaseLock() {
@@ -494,8 +559,10 @@ export function initKnitFollow({
       finishCornerDrag(true);
       chooser.close();
       progress.close();
+      statistics.close();
       byId("palette-dialog").close();
       marks.setTool(null);
+      setStitchTool(false);
       if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {});
       if (reader.hasAttribute("data-expanded")) exitExpanded();
     }
@@ -557,14 +624,16 @@ export function initKnitFollow({
   async function openChart(chart) {
     const id = await sourceId("chart", new TextEncoder().encode(JSON.stringify(serializeChart(chart))));
     const existing = sessions.find((session) => session.id === id);
-    if (existing) return openSaved(existing);
+    if (existing?.emptyStitches) return openSaved(existing);
+    const chartGrid = chartStitchGrid(chart, emptyCellSymbol);
+    if (existing) return openSaved(existing, chartGrid);
     let bounds;
     const canvas = await exportCanvas(chart, (value) => { bounds = value; });
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob || !bounds) throw new Error("Не удалось подготовить схему.");
     return register({
       id, kind: "chart", name: chart.title, rows: chart.rows, direction: "up",
-      step: chart.oddRows ? 2 : 1, ...bounds, done: 0, mode: "overview",
+      step: chart.oddRows ? 2 : 1, ...bounds, ...chartGrid, done: 0, mode: "overview",
     }, blob, await decode(blob));
   }
 
@@ -608,7 +677,8 @@ export function initKnitFollow({
   });
 
   byId("align").addEventListener("click", () => startSetup(selected));
-  rowsInput.addEventListener("input", () => paintRowGuides());
+  rowsInput.addEventListener("input", () => paintGridGuides());
+  colsInput.addEventListener("input", () => paintGridGuides());
   gridHandles.addEventListener("pointerdown", (event) => {
     const handle = event.target.closest("[data-corner]");
     if (!handle || !draft || pick || cornerDrag || event.button !== 0) return;
@@ -707,9 +777,11 @@ export function initKnitFollow({
     task(async () => {
       const { id, newId, blob, gridStatus, ...data } = draft;
       data.rows = rowsInput.valueAsNumber;
+      data.cols = colsInput.valueAsNumber;
       data.direction = byId("direction").value;
       data.done = Math.min(data.done, data.rows);
       if (id) {
+        data.stitchEdits = resizeStitchEdits(data.stitchEdits, data.rows, data.cols);
         draft = null;
         zoom = 1;
         marks.setProject({ id, ...data }, sessionMarkHistory.get(id));
@@ -720,6 +792,65 @@ export function initKnitFollow({
       if (!page.hidden) view.focus({ preventScroll: true });
     });
   });
+
+  function requireStitchGrid() {
+    if (!selected || draft || busy) return false;
+    if (selected.cols) return true;
+    startSetup(selected, "missing-columns");
+    return false;
+  }
+
+  stitchTool.addEventListener("click", () => {
+    if (requireStitchGrid()) setStitchTool(!paper.hasAttribute("data-stitching"));
+  });
+  byId("marks").addEventListener("click", () => setStitchTool(false));
+  byId("statistics").addEventListener("click", () => {
+    if (!requireStitchGrid()) return;
+    const { total, worked } = stitchStats(selected);
+    const share = total ? worked / total : 0;
+    byId("total-stitches").textContent = numberFormat.format(total);
+    byId("worked-stitches").textContent = numberFormat.format(worked);
+    byId("worked-percent").textContent = percentFormat.format(share < 1 ? Math.min(share, .9999) : share);
+    statistics.showModal();
+  });
+
+  function stitchPoint(event) {
+    const rect = stitchLayer.getBoundingClientRect();
+    return {
+      row: Math.floor((event.clientY - rect.top) / rect.height * selected.rows),
+      col: Math.floor((event.clientX - rect.left) / rect.width * selected.cols),
+    };
+  }
+
+  paper.addEventListener("pointerdown", (event) => {
+    if (!paper.hasAttribute("data-stitching") || busy || stitchDrag || event.button !== 0) return;
+    const { row, col } = stitchPoint(event);
+    if (row < 0 || row >= selected.rows || col < 0 || col >= selected.cols) return;
+    stitchDrag = { pointer: event.pointerId, row, start: col, end: col, mark: !stitchIsDone(selected, row, col) };
+    paper.setPointerCapture(event.pointerId);
+    view.focus({ preventScroll: true });
+    event.preventDefault();
+    paintStitchRow(stitchContext, selected, row, stitchDrag);
+  });
+  paper.addEventListener("pointermove", (event) => {
+    if (stitchDrag?.pointer !== event.pointerId) return;
+    const end = clamp(stitchPoint(event).col, 0, selected.cols - 1);
+    if (end === stitchDrag.end) return;
+    stitchDrag.end = end;
+    paintStitchRow(stitchContext, selected, stitchDrag.row, stitchDrag);
+  });
+  paper.addEventListener("pointerup", (event) => {
+    if (stitchDrag?.pointer !== event.pointerId) return;
+    stitchDrag.end = clamp(stitchPoint(event).col, 0, selected.cols - 1);
+    const stitchEdits = editStitchRange(selected, stitchDrag);
+    cancelStitchDrag();
+    if (stitchEdits) update({ stitchEdits });
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    paper.addEventListener(type, (event) => {
+      if (stitchDrag?.pointer === event.pointerId) cancelStitchDrag();
+    });
+  }
 
   byId("overview").addEventListener("click", () => update({ mode: "overview" }));
   byId("focus").addEventListener("click", () => update({ mode: "focus" }, true));
@@ -746,7 +877,8 @@ export function initKnitFollow({
     event.preventDefault();
     const done = (progressInput.valueAsNumber - 1) / selected.step;
     progress.close();
-    update({ done }, true);
+    cancelStitchDrag();
+    update(setRowsDone(selected, done), true);
     (next.disabled ? undo : next).focus({ preventScroll: true });
   });
 

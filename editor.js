@@ -1829,11 +1829,12 @@
   renderColors();
   syncDocument();
   if (migrateChart || saved.initialize) save();
-  import("./knit-follow.mjs?v=5").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=6").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,
     loadChart: M.loadChart,
+    emptyCellSymbol: M.emptyCellSymbol,
     exportCanvas: D.exportCanvas,
     icon: D.icon,
     download,

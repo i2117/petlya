@@ -1,6 +1,7 @@
 "use strict";
 
 const ChartDrawing = (() => {
+  const emptyCellColor = "#ededed";
   const icons = {
     logo: '<path d="M5 19c5-3 12-8 12-13a2.8 2.8 0 0 0-5.6 0c0 3 2.4 4.7 7.2 8.1M5 13c3.1 2.8 7.6 5.1 13.3 6.2M5 7l3 3"/>',
     eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/>',
@@ -17,6 +18,7 @@ const ChartDrawing = (() => {
     download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
     pencil: '<path d="m14 6 4 4m-1.5-6.5a2.1 2.1 0 0 1 3 3L9 17l-5 1 1-5Z"/>',
     "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.3 2.3 4.7-5"/>',
+    statistics: '<path d="M4 20h16M7 16v-4m5 4V8m5 8V4"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 1 1 4.7 2.5c-1.3.9-1.8 1.3-1.8 2.5m0 2.8h.01"/>',
     symbols: '<path d="M6 5v14m6-11a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm8-3v14"/>',
     "knit-stitch": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8"/>',
@@ -149,6 +151,13 @@ const ChartDrawing = (() => {
 
   function drawSymbol(ctx, definition, x, y, width, height, ink = "#392b4f", strokeOutline = false, cell) {
     if (!definition) return;
+    if (definition.id === ChartModel.emptyCellSymbol) {
+      ctx.save();
+      ctx.fillStyle = emptyCellColor;
+      ctx.fillRect(x, y, width, height);
+      ctx.restore();
+      return;
+    }
     if (definition.image) {
       ctx.save();
       ctx.translate(x + (cell?.flipX ? width : 0), y + (cell?.flipY ? height : 0));
@@ -195,7 +204,6 @@ const ChartDrawing = (() => {
         case "m1l": lines([[17, 16], [8, 7], [8, 12]]); break;
         case "slip": lines([[7, 7], [12, 17], [17, 7]]); break;
         case "twisted": ctx.ellipse(12, 10, 3.5, 4.5, 0, 0, Math.PI * 2); lines([[10, 14], [15, 19]]); break;
-        case "no-stitch": ctx.rect(7, 7, 10, 10); break;
         case "edge": lines([[8, 11], [16, 11]]); lines([[8, 15], [16, 15]]); break;
       }
     }
@@ -417,8 +425,9 @@ const ChartDrawing = (() => {
     for (let row = top; row < bottom; row++) {
       for (let col = left; col < right; col++) {
         const value = chart.cells[row][col];
-        if (!value.color && value.symbol !== "no-stitch") continue;
-        ctx.fillStyle = value.color ?? "#edeaf0";
+        const color = value.symbol === ChartModel.emptyCellSymbol ? emptyCellColor : value.color;
+        if (!color) continue;
+        ctx.fillStyle = color;
         ctx.fillRect(x + col * cell, y + row * cell, cell, cell);
       }
     }
@@ -443,7 +452,7 @@ const ChartDrawing = (() => {
     for (let row = top; row < bottom; row++) {
       for (let col = left; col < right; col++) {
         const part = chart.cells[row][col];
-        if (!part.symbol) continue;
+        if (!part.symbol || part.symbol === ChartModel.emptyCellSymbol) continue;
         const originY = row - (part.rowOffset ?? 0);
         const originX = col - part.offset;
         // Draw an intersecting symbol once, even if its origin is outside the viewport.
