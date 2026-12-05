@@ -1,7 +1,15 @@
+import { exportMarkedPng, initKnitMarks } from "./knit-marks.mjs?v=1";
+import { recognizeGrid } from "./knit-grid.mjs?v=1";
+
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
+const marksKey = (id) => `petlya.follow.marks.v1.${id}`;
+const preferencesKey = "petlya.follow.mark-preferences.v1";
+const knitHash = "#knitting";
 const maxFileSize = 25 * 1024 * 1024;
 const minSpan = .004;
+const minZoom = .25;
+const maxZoom = 24;
 const byId = (name) => document.getElementById(`follow-${name}`);
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
@@ -28,30 +36,40 @@ function paintBand(element, start, end) {
   }
 }
 
-function decode(blob) {
+async function decode(blob) {
   const url = URL.createObjectURL(blob);
-  const probe = new Image();
-  probe.src = url;
-  return probe.decode().then(() => ({ url, width: probe.naturalWidth }), () => {
+  const source = new Image();
+  source.src = url;
+  try {
+    await source.decode();
+    return { url, source, width: source.naturalWidth, height: source.naturalHeight };
+  } catch {
     URL.revokeObjectURL(url);
     throw new Error("Не удалось открыть изображение. Попробуйте другой файл.");
-  });
+  }
 }
 
-export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas }) {
-  const dialog = document.getElementById("knit-follow");
+export function initKnitFollow({ storage, getChart, serializeChart, loadChart, exportCanvas, icon, download }) {
+  const page = document.getElementById("knit-follow");
+  const editorHeader = document.getElementById("editor-header");
+  const editorPage = document.getElementById("editor-page");
   const open = document.getElementById("open-knit-follow");
+  const chooser = byId("open-dialog");
+  const reader = byId("reader");
   const view = byId("viewport");
   const paper = byId("paper");
   const image = byId("image");
-  const projects = byId("projects");
   const setup = byId("setup");
-  const progressForm = byId("progress-form");
+  const rowsInput = byId("rows");
+  const gridFrame = byId("grid-frame");
+  const progress = byId("progress-dialog");
   const progressInput = byId("progress-input");
+  const fullscreen = byId("fullscreen");
   const awake = byId("awake");
   const next = byId("next");
   const undo = byId("undo");
   const sessionImages = new Map();
+  const sessionMarks = new Map();
   let sessions = [];
   let selected = null;
   let draft = null;
@@ -60,61 +78,99 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
   let queue = Promise.resolve();
   let loaded = false;
   let busy = false;
+  let exporting = false;
   let pick = null;
   let lock = null;
   let requestingLock = false;
+  let editorScroll = 0;
 
   function notice(message = "") {
-    const element = byId("notice");
-    element.textContent = message;
-    element.hidden = !message;
+    for (const id of ["notice", "open-notice"]) {
+      const element = byId(id);
+      element.textContent = message;
+      element.hidden = !message;
+    }
   }
 
-  function saveIndex() {
-    const value = { sessions: sessions.slice(), active: selected?.id };
-    queue = queue.then(() => storage.write(indexKey, value)).catch(() => {
-      notice("Не удалось сохранить прогресс в браузере. Текущий сеанс остаётся открыт.");
-    });
+  function write(key, value, failure) {
+    queue = queue.then(() => storage.write(key, value)).catch(() => notice(failure));
     return queue;
   }
 
+  function saveIndex() {
+    const value = { sessions: sessions.filter(({ temporary }) => !temporary), active: selected?.id };
+    return write(indexKey, value, "Не удалось сохранить прогресс в браузере. Текущий сеанс остаётся открыт.");
+  }
+
+  const marks = initKnitMarks({
+    paper,
+    onStrokes(id, strokes) {
+      sessionMarks.set(id, strokes);
+      if (!selected.temporary) write(marksKey(id), strokes, "Не удалось сохранить пометки в браузере.");
+    },
+    onPreferences: (value) => write(preferencesKey, value, "Не удалось сохранить палитру пометок в браузере."),
+  });
+
   function renderProjects() {
     const items = sessions.slice().reverse().map((session) => {
-      const option = document.createElement("option");
-      option.value = session.id;
-      option.textContent = `${session.name} · ${session.done}/${session.rows}`;
-      return option;
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button quiet";
+      if (session.id === selected?.id && !draft) button.setAttribute("aria-current", "true");
+      const name = document.createElement("span");
+      name.className = "follow-project-name";
+      name.textContent = session.name;
+      const count = document.createElement("span");
+      count.className = "follow-project-count";
+      count.textContent = `${session.done} / ${session.rows}`;
+      button.append(name, count);
+      button.addEventListener("click", () => task(() => openSaved(session)));
+      item.append(button);
+      return item;
     });
-    if ((!selected || draft?.newId) && items.length) {
-      const option = new Option(draft?.newId ? "Новая картинка" : "Выберите схему", "", true, true);
-      option.disabled = true;
-      items.unshift(option);
-    }
-    projects.replaceChildren(...items);
-    if (selected && !draft?.newId) projects.value = selected.id;
-    projects.hidden = !items.length;
+    byId("projects").replaceChildren(...items);
+    byId("saved").hidden = !items.length;
+    byId("align").hidden = selected?.kind !== "image" || Boolean(draft);
   }
 
   function showImage(info) {
     if (imageInfo) URL.revokeObjectURL(imageInfo.url);
     imageInfo = info;
+    image.width = info.width;
+    image.height = info.height;
     image.src = info.url;
     zoom = 1;
     view.scrollLeft = 0;
-    sizePaper();
+    view.scrollTop = 0;
   }
 
   function sizePaper() {
-    if (!imageInfo || !dialog.open) return;
-    const available = Math.max(1, view.clientWidth - 28);
-    paper.style.width = `${Math.round(Math.min(imageInfo.width, available) * zoom)}px`;
-    byId("fit").textContent = zoom === 1 ? "По ширине" : `${Math.round(zoom * 100)}%`;
-    byId("zoom-out").disabled = zoom <= .5;
-    byId("zoom-in").disabled = zoom >= 24;
+    if (!imageInfo || page.hidden || reader.hidden) return;
+    const availableWidth = Math.max(1, view.clientWidth - 16);
+    const previewWidth = Math.max(1, view.clientHeight - 16) * imageInfo.width / imageInfo.height;
+    const available = draft ? Math.min(availableWidth, previewWidth) : availableWidth;
+    const width = Math.max(1, Math.round(available * zoom));
+    paper.style.width = `${width}px`;
+    const height = paper.getBoundingClientRect().height;
+    marks.resize(width, height);
+    if (draft) paintRowGuides(height);
+    byId("fit").textContent = `${Math.round(zoom * 100)}%`;
+    byId("zoom-out").disabled = zoom <= minZoom;
+    byId("zoom-in").disabled = zoom >= maxZoom;
+  }
+
+  function paintRowGuides(height = paper.getBoundingClientRect().height) {
+    if (!draft) return;
+    const rows = rowsInput.valueAsNumber;
+    const spacing = (draft.bottom - draft.top) * height / rows;
+    const show = rowsInput.validity.valid && spacing >= 6;
+    gridFrame.toggleAttribute("data-show-rows", show);
+    if (show) gridFrame.style.setProperty("--follow-row-step", `${100 / rows}%`);
   }
 
   function center(y) {
-    if (!dialog.open || !imageInfo || view.hidden) return;
+    if (page.hidden || reader.hidden || !imageInfo) return;
     const outer = view.getBoundingClientRect();
     const rect = paper.getBoundingClientRect();
     view.scrollTop += rect.top - outer.top + y * rect.height - view.clientHeight / 2;
@@ -124,8 +180,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
     const data = draft || selected;
     if (!data) return;
     const { current } = followBands({ ...data, done: Math.min(data.done, data.rows - 1) });
-    const at = draft ? (data.top + data.bottom) / 2 : (current[0] + current[1]) / 2;
-    center(at);
+    center(draft ? (data.top + data.bottom) / 2 : (current[0] + current[1]) / 2);
   }
 
   function setZoom(value) {
@@ -133,7 +188,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
     const before = paper.getBoundingClientRect();
     const horizontal = clamp((outer.left + view.clientWidth / 2 - before.left) / Math.max(1, before.width), 0, 1);
     const vertical = clamp((outer.top + view.clientHeight / 2 - before.top) / Math.max(1, before.height), 0, 1);
-    zoom = clamp(value, .5, 24);
+    zoom = clamp(value, minZoom, maxZoom);
     sizePaper();
     const after = paper.getBoundingClientRect();
     view.scrollLeft += after.left - outer.left + horizontal * after.width - view.clientWidth / 2;
@@ -141,103 +196,131 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
     else currentCenter();
   }
 
+  function updateActions() {
+    byId("open").disabled = busy;
+    byId("open-options").disabled = busy;
+    byId("save").disabled = busy || exporting || !selected || Boolean(draft);
+  }
+
   function render() {
     const data = draft || selected;
     byId("empty").hidden = Boolean(data);
-    byId("reader").hidden = !data;
+    reader.hidden = !data;
     setup.hidden = !draft;
-    byId("footer").hidden = !selected || Boolean(draft);
-    byId("align").hidden = selected?.kind !== "image" || Boolean(draft);
-    byId("modes").hidden = Boolean(draft);
-    byId("center").hidden = Boolean(draft);
+    byId("footer").hidden = !data;
+    byId("row-actions").hidden = !selected || Boolean(draft);
+    fullscreen.hidden = Boolean(draft);
+    byId("modes").hidden = byId("progress").hidden = !selected || Boolean(draft);
     paper.toggleAttribute("data-picking", Boolean(pick));
-    renderProjects();
+    const fitLabel = draft ? "Вписать картинку целиком" : "Вписать схему по ширине";
+    byId("fit").title = fitLabel;
+    byId("fit").setAttribute("aria-label", fitLabel);
+    updateActions();
+    byId("title").textContent = draft ? "Настройка картинки" : data?.name ?? "Вязание";
     if (!data) return;
     image.alt = `Схема вязания «${data.name}»`;
+    const band = byId("active-band");
+    band.style.left = `${(data.left ?? 0) * 100}%`;
+    band.style.right = `${(1 - (data.right ?? 1)) * 100}%`;
     if (draft) {
-      byId("title").textContent = "Настройка картинки";
-      byId("save-setup").textContent = draft.id ? "Сохранить границы" : "Начать вязать";
+      byId("save-setup").textContent = draft.id ? "Сохранить настройки" : "Подтвердить и начать";
       byId("save-setup").disabled = Boolean(pick);
-      byId("setup-tip").textContent = pick === "second"
-        ? "Теперь нажмите на противоположный край рядов."
-        : pick === "first" ? "Нажмите на верхний или нижний край рядов."
-          : "Если вокруг сетки есть поля, заголовок или легенда, укажите границы рядов.";
-      paintBand(byId("guide"), pick === "second" ? draft.edge : 0, pick === "second" ? draft.edge + .001 : 0);
-      paintBand(byId("active-band"), draft.top, draft.bottom);
-      for (const name of ["done-band", "shade-top", "shade-bottom"]) byId(name).hidden = true;
+      byId("pick").textContent = pick ? "Отменить выбор" : "Указать границы";
+      byId("pick").setAttribute("aria-pressed", String(Boolean(pick)));
+      const tips = {
+        recognized: "Сетка найдена. Проверьте рамку и число рядов.",
+        unknown: "Не удалось распознать сетку. Введите число рядов и при необходимости укажите границы.",
+        edited: "Проверьте рамку и число рядов.",
+      };
+      byId("setup-tip").textContent = pick?.corner
+        ? "Нажмите на противоположный угол сетки."
+        : pick ? "Нажмите на любой угол сетки."
+          : tips[draft.gridStatus];
+      const guide = byId("guide");
+      guide.hidden = !pick?.corner;
+      if (pick?.corner) {
+        guide.style.left = `${pick.corner.x * 100}%`;
+        guide.style.top = `${pick.corner.y * 100}%`;
+      }
+      gridFrame.style.left = band.style.left;
+      gridFrame.style.right = band.style.right;
+      paintBand(gridFrame, draft.top, draft.bottom);
+      band.hidden = true;
+      byId("shade-top").hidden = byId("shade-bottom").hidden = true;
     } else {
-      byId("title").textContent = data.name;
       byId("guide").hidden = true;
+      gridFrame.hidden = true;
       const completed = data.done >= data.rows;
-      const focus = data.mode === "focus" && !completed;
-      const { current, done } = followBands(data);
-      paintBand(byId("active-band"), completed ? 0 : current[0], completed ? 0 : current[1]);
-      paintBand(byId("done-band"), ...done);
-      paintBand(byId("shade-top"), 0, focus ? current[0] : 0);
-      paintBand(byId("shade-bottom"), focus ? current[1] : 1, 1);
-      byId("overview").setAttribute("aria-pressed", String(data.mode !== "focus"));
-      byId("focus").setAttribute("aria-pressed", String(data.mode === "focus"));
+      const focus = data.mode === "focus";
+      const { current } = followBands(data);
+      paintBand(band, completed ? 0 : current[0], completed ? 0 : current[1]);
+      paintBand(byId("shade-top"), 0, focus && !completed ? current[0] : 0);
+      paintBand(byId("shade-bottom"), focus && !completed ? current[1] : 1, 1);
+      byId("overview").setAttribute("aria-pressed", String(!focus));
+      byId("focus").setAttribute("aria-pressed", String(focus));
       byId("current").textContent = completed ? "Схема провязана" : `Ряд ${1 + data.done * data.step}`;
-      const percent = completed ? 100 : Math.floor(data.done / data.rows * 100);
-      byId("count").textContent = `${data.done} из ${data.rows} · ${percent}%`;
-      byId("progress").max = data.rows;
-      byId("progress").value = data.done;
+      byId("count").textContent = `${data.done} / ${data.rows}`;
+      byId("count").setAttribute("aria-label", `Провязано рядов: ${data.done} из ${data.rows}`);
       next.disabled = completed;
       undo.disabled = data.done === 0;
     }
     sizePaper();
   }
 
-  async function loadSession(session) {
-    const blob = sessionImages.get(session.id) ?? (storage.supportsBlobs && await storage.read(imageKey(session.id)));
-    if (!(blob instanceof Blob)) throw new Error("Картинка этой схемы недоступна. Загрузите её ещё раз.");
-    if (!progressForm.hidden) toggleProgress(false);
-    showImage(await decode(blob));
+  function showSession(session, info, strokes = []) {
+    if (draft) zoom = 1;
     selected = session;
     draft = null;
     pick = null;
+    if (info !== imageInfo) showImage(info);
+    sessionMarks.set(session.id, strokes);
+    marks.setProject(selected, strokes);
     render();
     currentCenter();
+  }
+
+  async function loadSession(session) {
+    const [blob, strokes] = await Promise.all([
+      sessionImages.get(session.id) ?? (storage.supportsBlobs && storage.read(imageKey(session.id))),
+      sessionMarks.get(session.id) ?? (!session.temporary && storage.read(marksKey(session.id))),
+    ]);
+    if (!(blob instanceof Blob)) throw new Error("Картинка этой схемы недоступна. Загрузите её ещё раз.");
+    showSession(session, await decode(blob), strokes);
+  }
+
+  async function openSaved(session) {
+    await loadSession(session);
+    chooser.close();
+    await saveIndex();
   }
 
   async function task(action) {
     if (busy) return;
     busy = true;
-    for (const id of ["from-chart", "upload", "projects"]) byId(id).disabled = true;
+    updateActions();
     notice();
     try {
       await action();
     } catch (error) {
       notice(error.message || "Не удалось открыть схему.");
-      renderProjects();
     } finally {
       busy = false;
-      for (const id of ["from-chart", "upload", "projects"]) byId(id).disabled = false;
+      updateActions();
     }
   }
 
   async function register(session, blob, info) {
-    if (storage.supportsBlobs) {
-      try {
-        await storage.write(imageKey(session.id), blob);
-      } catch {
-        sessionImages.set(session.id, blob);
-        session.temporary = true;
-        notice("Места в хранилище браузера не хватает. Эта схема доступна до перезагрузки страницы.");
-      }
-    } else {
+    try {
+      if (!storage.supportsBlobs) throw new Error();
+      await storage.write(imageKey(session.id), blob);
+    } catch {
       sessionImages.set(session.id, blob);
       session.temporary = true;
-      notice("Хранилище браузера недоступно. Эта схема доступна до перезагрузки страницы.");
+      notice("Браузер не смог сохранить схему. Она доступна до перезагрузки страницы.");
     }
-    if (!progressForm.hidden) toggleProgress(false);
     sessions.push(session);
-    selected = session;
-    draft = null;
-    pick = null;
-    if (info !== imageInfo) showImage(info);
-    render();
-    currentCenter();
+    showSession(session, info);
+    chooser.close();
     await saveIndex();
   }
 
@@ -255,32 +338,22 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
     const done = clamp(selected.done + delta, 0, selected.rows);
     if (done === selected.done) return;
     const focused = document.activeElement;
-    if (!progressForm.hidden) toggleProgress(false);
     update({ done }, true);
     if (focused === next && next.disabled) undo.focus({ preventScroll: true });
     if (focused === undo && undo.disabled) next.focus({ preventScroll: true });
   }
 
-  function startSetup(data) {
-    if (!progressForm.hidden) toggleProgress(false);
-    draft = { ...data };
+  function startSetup(data, gridStatus = "edited") {
+    chooser.close();
+    draft = { ...data, gridStatus };
     pick = null;
-    byId("rows").value = data.rows;
+    marks.setProject(null);
+    zoom = 1;
+    rowsInput.value = data.rows ?? "";
     byId("direction").value = data.direction;
     render();
     currentCenter();
-    if (dialog.open) byId("rows").focus({ preventScroll: true });
-  }
-
-  function toggleProgress(show) {
-    progressForm.hidden = !show;
-    byId("set-progress").setAttribute("aria-expanded", String(show));
-    if (show) {
-      progressInput.max = selected.rows;
-      progressInput.value = selected.done;
-      progressInput.focus();
-      progressInput.select();
-    }
+    if (!page.hidden) byId("rows").focus({ preventScroll: true });
   }
 
   function releaseLock() {
@@ -289,7 +362,8 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
   }
 
   async function refreshLock() {
-    if (!awake.checked || !dialog.open || document.visibilityState !== "visible") {
+    const wantsLock = () => awake.getAttribute("aria-pressed") === "true" && !page.hidden && document.visibilityState === "visible";
+    if (!wantsLock()) {
       releaseLock();
       return;
     }
@@ -299,123 +373,181 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
       const acquired = await navigator.wakeLock.request("screen");
       lock = acquired;
       acquired.addEventListener("release", () => { if (lock === acquired) lock = null; });
-      if (!awake.checked || !dialog.open || document.visibilityState !== "visible") releaseLock();
+      if (!wantsLock()) releaseLock();
     } catch {
-      awake.checked = false;
+      awake.setAttribute("aria-pressed", "false");
       notice("Браузер не смог удержать экран включённым.");
     } finally {
       requestingLock = false;
     }
   }
 
-  open.disabled = false;
-  open.addEventListener("click", () => {
-    dialog.showModal();
-    if (!loaded) task(async () => {
-      loaded = true;
-      let saved;
-      try { saved = await storage.read(indexKey); } catch { /* Storage can be disabled. */ }
+  function syncFullscreen() {
+    const expanded = document.fullscreenElement === reader || reader.hasAttribute("data-expanded");
+    const label = expanded ? "Выйти из полноэкранного режима" : "Полноэкранный режим";
+    fullscreen.setAttribute("aria-pressed", String(expanded));
+    fullscreen.setAttribute("aria-label", label);
+    fullscreen.title = label;
+    fullscreen.firstElementChild.innerHTML = icon(expanded ? "exit-fullscreen" : "fullscreen");
+    sizePaper();
+    if (selected) currentCenter();
+  }
+
+  function exitExpanded() {
+    reader.removeAttribute("data-expanded");
+    syncFullscreen();
+  }
+
+  async function refreshPage() {
+    const show = location.hash === knitHash;
+    if (show === !page.hidden) return;
+    if (show) editorScroll = window.scrollY;
+    else {
+      chooser.close();
+      progress.close();
+      byId("palette-dialog").close();
+      marks.setTool(null);
+      if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {});
+      if (reader.hasAttribute("data-expanded")) exitExpanded();
+    }
+    editorHeader.hidden = editorPage.hidden = show;
+    page.hidden = !show;
+    if (!show) {
+      window.scrollTo(0, editorScroll);
+      open.focus({ preventScroll: true });
+      releaseLock();
+      return;
+    }
+    render();
+    currentCenter();
+    byId("title").focus({ preventScroll: true });
+    refreshLock();
+    if (loaded) return;
+    loaded = true;
+    await task(async () => {
+      const [saved, preferences] = await Promise.all([
+        Promise.resolve().then(() => storage.read(indexKey)).catch(() => null),
+        Promise.resolve().then(() => storage.read(preferencesKey)).catch(() => null),
+      ]);
+      marks.restore(preferences);
       sessions = Array.isArray(saved?.sessions) ? saved.sessions.filter((session) => !session.temporary) : [];
-      renderProjects();
       const last = sessions.find(({ id }) => id === saved?.active) ?? sessions.at(-1);
       if (last) await loadSession(last);
     });
-    render();
-    currentCenter();
-    refreshLock();
-  });
-  dialog.addEventListener("close", releaseLock);
+  }
+
+  open.disabled = false;
+  open.addEventListener("click", () => { location.hash = knitHash; });
+  byId("close").addEventListener("click", () => { location.hash = ""; });
+  window.addEventListener("hashchange", refreshPage);
   image.addEventListener("load", () => {
     sizePaper();
     currentCenter();
   });
-  new ResizeObserver(() => sizePaper()).observe(view);
+  new ResizeObserver(sizePaper).observe(view);
   if (navigator.wakeLock) {
-    byId("awake-wrap").hidden = false;
-    awake.addEventListener("change", refreshLock);
+    awake.hidden = false;
+    awake.addEventListener("click", () => {
+      awake.setAttribute("aria-pressed", String(awake.getAttribute("aria-pressed") !== "true"));
+      refreshLock();
+    });
     document.addEventListener("visibilitychange", refreshLock);
   }
 
-  byId("from-chart").addEventListener("click", () => task(async () => {
-    const chart = getChart();
+  byId("open").addEventListener("click", () => {
+    renderProjects();
+    chooser.showModal();
+  });
+  chooser.addEventListener("close", () => {
+    if (!page.hidden && !draft && byId("open").disabled) view.focus({ preventScroll: true });
+  });
+
+  async function openChart(chart) {
     const id = await sourceId("chart", new TextEncoder().encode(JSON.stringify(serializeChart(chart))));
     const existing = sessions.find((session) => session.id === id);
-    if (existing) {
-      await loadSession(existing);
-      await saveIndex();
-      return;
-    }
+    if (existing) return openSaved(existing);
     let bounds;
     const canvas = await exportCanvas(chart, (value) => { bounds = value; });
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob || !bounds) throw new Error("Не удалось открыть схему из редактора.");
-    await register({
+    if (!blob || !bounds) throw new Error("Не удалось подготовить схему.");
+    return register({
       id, kind: "chart", name: chart.title, rows: chart.rows, direction: "up",
       step: chart.oddRows ? 2 : 1, ...bounds, done: 0, mode: "overview",
     }, blob, await decode(blob));
-  }));
+  }
 
-  byId("upload").addEventListener("click", () => byId("file").click());
-  byId("file").addEventListener("change", (event) => {
-    const file = event.target.files[0];
-    event.target.value = "";
-    if (!file) return;
-    task(async () => {
-      if (file.size > maxFileSize) throw new Error("Картинка слишком большая. Выберите файл до 25 МБ.");
-      if (!/\.(png|jpe?g|webp|avif)$/i.test(file.name) && !/^image\/(png|jpeg|webp|avif)$/.test(file.type)) {
-        throw new Error("Выберите картинку PNG, JPG, WebP или AVIF.");
-      }
-      const id = await sourceId("image", await file.arrayBuffer());
-      const existing = sessions.find((session) => session.id === id);
-      if (existing) {
-        await loadSession(existing);
-        await saveIndex();
-        return;
-      }
-      showImage(await decode(file));
-      startSetup({
-        newId: id, blob: file, kind: "image", name: file.name.replace(/\.[^.]+$/, "") || "Картинка",
-        rows: 20, direction: "up", step: 1, top: 0, bottom: 1, done: 0, mode: "overview",
-      });
+  byId("from-chart").addEventListener("click", () => task(() => openChart(getChart())));
+
+  function onFile(button, input, load) {
+    byId(button).addEventListener("click", () => byId(input).click());
+    byId(input).addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (file) task(() => load(file));
     });
+  }
+
+  onFile("upload-json", "file-json", async (file) => {
+    if (file.size > 64000000) throw new Error("Файл проекта слишком большой.");
+    let data;
+    try { data = JSON.parse(await file.text()); }
+    catch { throw new Error("Не удалось прочитать файл JSON."); }
+    await openChart(loadChart(data));
   });
-  projects.addEventListener("change", () => task(async () => {
-    const session = sessions.find(({ id }) => id === projects.value);
-    if (session) {
-      await loadSession(session);
-      await saveIndex();
+
+  onFile("upload", "file", async (file) => {
+    if (file.size > maxFileSize) throw new Error("Картинка слишком большая. Выберите файл до 25 МБ.");
+    if (!/\.(png|jpe?g|webp|avif)$/i.test(file.name) && !/^image\/(png|jpeg|webp|avif)$/.test(file.type)) {
+      throw new Error("Выберите картинку PNG, JPG, WebP или AVIF.");
     }
-  }));
+    const id = await sourceId("image", await file.arrayBuffer());
+    const existing = sessions.find((session) => session.id === id);
+    if (existing) return openSaved(existing);
+    const info = await decode(file);
+    notice("Распознаём сетку…");
+    const grid = await recognizeGrid(info.source).catch(() => null);
+    notice();
+    showImage(info);
+    startSetup({
+      newId: id, blob: file, kind: "image", name: file.name.replace(/\.[^.]+$/, "") || "Картинка",
+      direction: "up", step: 1, top: 0, bottom: 1, left: 0, right: 1, done: 0, mode: "overview",
+      ...grid,
+    }, grid ? "recognized" : "unknown");
+  });
 
   byId("align").addEventListener("click", () => startSetup(selected));
+  rowsInput.addEventListener("input", () => paintRowGuides());
   byId("pick").addEventListener("click", () => {
-    pick = pick ? null : "first";
+    pick = pick ? null : {};
+    notice();
     render();
   });
   paper.addEventListener("click", (event) => {
     if (!draft || !pick) return;
     const rect = paper.getBoundingClientRect();
+    const x = clamp((event.clientX - rect.left) / rect.width, 0, 1);
     const y = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-    if (pick === "first") {
-      draft.edge = y;
-      pick = "second";
+    if (!pick.corner) {
+      pick.corner = { x, y };
     } else {
-      if (Math.abs(y - draft.edge) < minSpan) {
-        notice("Укажите противоположный край, чуть дальше от первой отметки.");
+      const { x: firstX, y: firstY } = pick.corner;
+      if (Math.abs(y - firstY) < minSpan || Math.abs(x - firstX) < minSpan) {
+        notice("Укажите противоположный угол сетки по диагонали от первой отметки.");
         return;
       }
-      draft.top = Math.min(y, draft.edge);
-      draft.bottom = Math.max(y, draft.edge);
-      delete draft.edge;
+      draft.top = Math.min(y, firstY);
+      draft.bottom = Math.max(y, firstY);
+      draft.left = Math.min(x, firstX);
+      draft.right = Math.max(x, firstX);
+      draft.gridStatus = "edited";
       pick = null;
     }
     notice();
     render();
   });
   byId("cancel-setup").addEventListener("click", () => task(async () => {
-    if (selected) {
-      await loadSession(selected);
-    } else {
+    if (selected) await loadSession(selected);
+    else {
       if (imageInfo) URL.revokeObjectURL(imageInfo.url);
       imageInfo = draft = pick = null;
       image.removeAttribute("src");
@@ -426,19 +558,22 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
     event.preventDefault();
     if (!draft || pick) return;
     task(async () => {
-      const { id, newId, blob, edge, ...data } = draft;
-      data.rows = byId("rows").valueAsNumber;
+      const { id, newId, blob, gridStatus, ...data } = draft;
+      data.rows = rowsInput.valueAsNumber;
       data.direction = byId("direction").value;
       data.done = Math.min(data.done, data.rows);
       if (id) {
         draft = null;
+        zoom = 1;
+        marks.setProject({ id, ...data }, sessionMarks.get(id));
         await update(data, true);
       } else {
         await register({ id: newId, ...data }, blob, imageInfo);
       }
-      if (dialog.open) view.focus({ preventScroll: true });
+      if (!page.hidden) view.focus({ preventScroll: true });
     });
   });
+
   byId("overview").addEventListener("click", () => update({ mode: "overview" }));
   byId("focus").addEventListener("click", () => update({ mode: "focus" }, true));
   byId("center").addEventListener("click", currentCenter);
@@ -452,16 +587,62 @@ export function initKnitFollow({ storage, getChart, serializeChart, exportCanvas
     event.preventDefault();
     if (!event.repeat) move(event.shiftKey ? -1 : 1);
   });
-  byId("set-progress").addEventListener("click", () => toggleProgress(progressForm.hidden));
-  byId("cancel-progress").addEventListener("click", () => {
-    toggleProgress(false);
-    byId("set-progress").focus();
+
+  byId("set-progress").addEventListener("click", () => {
+    progressInput.max = 1 + (selected.rows - 1) * selected.step;
+    progressInput.step = selected.step;
+    progressInput.value = Math.min(1 + selected.done * selected.step, Number(progressInput.max));
+    progress.showModal();
+    progressInput.select();
   });
-  progressForm.addEventListener("submit", (event) => {
+  byId("progress-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    const done = progressInput.valueAsNumber;
-    toggleProgress(false);
+    const done = (progressInput.valueAsNumber - 1) / selected.step;
+    progress.close();
     update({ done }, true);
     (next.disabled ? undo : next).focus({ preventScroll: true });
   });
+
+  byId("save").addEventListener("click", async () => {
+    exporting = true;
+    updateActions();
+    notice();
+    const title = selected.name.replace(/[^\p{L}\p{N} _.-]/gu, "_").trim().replace(/^\.+|\.+$/g, "");
+    try {
+      const blob = await exportMarkedPng(imageInfo.source, marks.getStrokes());
+      download(blob, `${title || "схема"}.png`);
+    } catch {
+      notice("Не удалось сохранить PNG. Попробуйте ещё раз.");
+    } finally {
+      exporting = false;
+      updateActions();
+    }
+  });
+
+  fullscreen.addEventListener("click", async () => {
+    if (document.fullscreenElement === reader) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (reader.hasAttribute("data-expanded")) {
+      exitExpanded();
+      return;
+    }
+    try {
+      if (!reader.requestFullscreen) throw new Error();
+      await reader.requestFullscreen();
+    } catch {
+      if (page.hidden) return;
+      reader.setAttribute("data-expanded", "");
+      syncFullscreen();
+    }
+  });
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && reader.hasAttribute("data-expanded") && !reader.querySelector("dialog[open]")) {
+      exitExpanded();
+      fullscreen.focus();
+    }
+  });
+  refreshPage();
 }

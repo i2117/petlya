@@ -1,0 +1,280 @@
+const defaultColor = { color: "#7144ce", transparency: 60 };
+const maxCanvasSide = 4096;
+const defaultThickness = 15;
+const byId = (name) => document.getElementById(`follow-${name}`);
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+function canvasSize(width, height) {
+  const scale = Math.min(1, maxCanvasSide / Math.max(width, height));
+  return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
+}
+
+function paint(canvas, strokes, pending) {
+  const { width, height } = canvas;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  ctx.lineCap = ctx.lineJoin = "round";
+  function draw({ color, transparency, erase, size, points }) {
+    const diameter = size * height;
+    const x = points[0] * width;
+    const y = points[1] * height;
+    ctx.globalAlpha = erase ? 1 : 1 - transparency / 100;
+    ctx.globalCompositeOperation = erase ? "destination-out" : "source-over";
+    ctx.fillStyle = ctx.strokeStyle = color;
+    ctx.lineWidth = diameter;
+    ctx.beginPath();
+    if (points.length === 2) {
+      ctx.arc(x, y, diameter / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.moveTo(x, y);
+      for (let i = 2; i < points.length; i += 2) {
+        ctx.lineTo(points[i] * width, points[i + 1] * height);
+      }
+      ctx.stroke();
+    }
+  }
+  for (const stroke of strokes) draw(stroke);
+  if (pending) draw(pending);
+}
+
+export function exportMarkedPng(image, strokes) {
+  const result = document.createElement("canvas");
+  [result.width, result.height] = canvasSize(image.naturalWidth, image.naturalHeight);
+  const ctx = result.getContext("2d");
+  ctx.drawImage(image, 0, 0, result.width, result.height);
+  if (strokes.length) {
+    const layer = document.createElement("canvas");
+    layer.width = result.width;
+    layer.height = result.height;
+    paint(layer, strokes);
+    ctx.drawImage(layer, 0, 0);
+    layer.width = 0;
+  }
+  return new Promise((resolve, reject) => result.toBlob((blob) => {
+    if (blob) resolve(blob);
+    else reject(new Error("Не удалось создать изображение PNG."));
+  }, "image/png"));
+}
+
+export function initKnitMarks({ paper, onStrokes, onPreferences }) {
+  const canvas = byId("mark-layer");
+  const toggle = byId("marks");
+  const palette = byId("palette-dialog");
+  const colorInput = byId("color");
+  const transparencyInput = byId("transparency");
+  const thickness = byId("mark-width");
+  const savedColors = byId("palette-colors");
+  let preferences = { selected: defaultColor, colors: [defaultColor], thickness: defaultThickness };
+  let chart = null;
+  let strokes = [];
+  let tool = null;
+  let pending = null;
+  let frame = 0;
+
+  function draw() {
+    frame = 0;
+    paint(canvas, strokes, pending);
+  }
+
+  function redraw() {
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function resize(width, height) {
+    if (!chart || !width || !height) return;
+    const [w, h] = canvasSize(width * devicePixelRatio, height * devicePixelRatio);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      redraw();
+    }
+  }
+
+  function setTool(value) {
+    if (pending) {
+      pending = null;
+      redraw();
+    }
+    tool = value;
+    if (tool) paper.dataset.marking = tool;
+    else delete paper.dataset.marking;
+    toggle.setAttribute("aria-pressed", String(Boolean(tool)));
+    byId("mark-tools").hidden = !tool;
+    byId("pen").setAttribute("aria-pressed", String(tool === "pen"));
+    byId("eraser").setAttribute("aria-pressed", String(tool === "eraser"));
+  }
+
+  function setProject(value, saved) {
+    chart = value;
+    strokes = Array.isArray(saved) ? saved : [];
+    setTool(null);
+    canvas.hidden = !chart;
+    redraw();
+  }
+
+  function rowHeight() {
+    return (chart.bottom - chart.top) / chart.rows;
+  }
+
+  function strokeWidth(height) {
+    const max = 2 * rowHeight();
+    const min = Math.min(1 / height, max);
+    return min + (max - min) * preferences.thickness / 100;
+  }
+
+  function updateWidthLabel() {
+    const height = paper.getBoundingClientRect().height;
+    if (!chart || !height) return;
+    const rows = strokeWidth(height) / rowHeight();
+    const value = preferences.thickness === 0
+      ? "Как контур ряда"
+      : `Ширина в рядах: ${rows.toLocaleString("ru", { maximumFractionDigits: 2 })}`;
+    thickness.setAttribute("aria-valuetext", value);
+  }
+
+  function point(event, rect) {
+    return [
+      Math.round(clamp((event.clientX - rect.left) / rect.width, 0, 1) * 100000) / 100000,
+      Math.round(clamp((event.clientY - rect.top) / rect.height, 0, 1) * 100000) / 100000,
+    ];
+  }
+
+  function appendPoint(event, rect) {
+    const [x, y] = point(event, rect);
+    const points = pending.points;
+    if (x !== points.at(-2) || y !== points.at(-1)) points.push(x, y);
+  }
+
+  paper.addEventListener("pointerdown", (event) => {
+    if (!tool || !chart || pending || event.button !== 0) return;
+    const rect = paper.getBoundingClientRect();
+    pending = {
+      pointer: event.pointerId, ...preferences.selected, erase: tool === "eraser",
+      size: strokeWidth(rect.height), points: point(event, rect),
+    };
+    paper.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    redraw();
+  });
+  paper.addEventListener("pointermove", (event) => {
+    if (pending?.pointer !== event.pointerId) return;
+    const rect = paper.getBoundingClientRect();
+    for (const sample of event.getCoalescedEvents?.() || []) appendPoint(sample, rect);
+    appendPoint(event, rect);
+    redraw();
+  });
+  paper.addEventListener("pointerup", (event) => {
+    if (pending?.pointer !== event.pointerId) return;
+    appendPoint(event, paper.getBoundingClientRect());
+    const { pointer, ...stroke } = pending;
+    pending = null;
+    strokes = [...strokes, stroke];
+    redraw();
+    onStrokes(chart.id, strokes);
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    paper.addEventListener(type, (event) => {
+      if (pending?.pointer !== event.pointerId) return;
+      pending = null;
+      redraw();
+    });
+  }
+
+  function showSwatch(element, { color, transparency }) {
+    element.style.backgroundColor = color;
+    element.style.opacity = String(1 - transparency / 100);
+  }
+
+  function colorName({ color, transparency }) {
+    return `${color.toUpperCase()}, прозрачность ${transparency}%`;
+  }
+
+  function renderPreferences() {
+    const { selected } = preferences;
+    showSwatch(byId("swatch-color"), selected);
+    byId("palette").title = `Палитра пометок · ${colorName(selected)}`;
+    thickness.value = preferences.thickness;
+    updateWidthLabel();
+  }
+
+  function selectColor(selected) {
+    preferences = { ...preferences, selected };
+    renderPreferences();
+    onPreferences(preferences);
+    if (tool === "eraser") setTool("pen");
+    palette.close();
+  }
+
+  function sameColor(a, b) {
+    return a.color === b.color && a.transparency === b.transparency;
+  }
+
+  function renderPalette() {
+    savedColors.replaceChildren(...preferences.colors.map((entry) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-button";
+      button.title = colorName(entry);
+      button.setAttribute("aria-label", button.title);
+      button.setAttribute("aria-pressed", String(sameColor(entry, preferences.selected)));
+      const swatch = document.createElement("span");
+      swatch.className = "follow-swatch";
+      const fill = document.createElement("span");
+      showSwatch(fill, entry);
+      swatch.append(fill);
+      button.append(swatch);
+      button.addEventListener("click", () => selectColor(entry));
+      return button;
+    }));
+  }
+
+  function updateTransparency() {
+    byId("transparency-value").textContent = `${transparencyInput.value}%`;
+  }
+
+  toggle.addEventListener("click", () => {
+    setTool(tool ? null : "pen");
+    updateWidthLabel();
+  });
+  byId("pen").addEventListener("click", () => setTool("pen"));
+  byId("eraser").addEventListener("click", () => setTool("eraser"));
+  thickness.addEventListener("input", () => {
+    preferences = { ...preferences, thickness: thickness.valueAsNumber };
+    updateWidthLabel();
+  });
+  thickness.addEventListener("change", () => onPreferences(preferences));
+
+  byId("palette").addEventListener("click", () => {
+    renderPalette();
+    colorInput.value = preferences.selected.color;
+    transparencyInput.value = preferences.selected.transparency;
+    updateTransparency();
+    palette.showModal();
+  });
+  transparencyInput.addEventListener("input", updateTransparency);
+  byId("color-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const entry = { color: colorInput.value, transparency: transparencyInput.valueAsNumber };
+    if (!preferences.colors.some((color) => sameColor(color, entry))) {
+      preferences = { ...preferences, colors: [...preferences.colors, entry] };
+    }
+    selectColor(entry);
+  });
+
+  renderPreferences();
+  return {
+    setProject, setTool,
+    resize(width, height) {
+      resize(width, height);
+      updateWidthLabel();
+    },
+    restore(saved) {
+      if (saved?.selected && Array.isArray(saved.colors)) {
+        preferences = { ...preferences, ...saved };
+        renderPreferences();
+      }
+    },
+    getStrokes: () => strokes,
+  };
+}

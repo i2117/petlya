@@ -39,6 +39,15 @@ const ChartDrawing = (() => {
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16"/>',
+    "chart-grid": '<rect x="3" y="4.5" width="18" height="15" rx="1"/><path d="M9 4.5v15m6-15v15M3 9.5h18m-18 5h18"/>',
+    "chart-row": '<rect x="3" y="9.5" width="18" height="5" rx="1"/><path d="M9 9.5v5m6-5v5"/>',
+    "current-row": '<path d="M8 6h12M8 18h12M9 12H2m0 0 2.5-2.5M2 12l2.5 2.5"/><rect x="11" y="9.5" width="10" height="5" rx="1"/>',
+    "go-to": '<path d="M4 5h10a4 4 0 0 1 4 4v8m-4-4 4 4 4-4M3 20h18"/>',
+    "arrow-up": '<path d="M12 19V5m-5 5 5-5 5 5"/>',
+    "arrow-down": '<path d="M12 5v14m-5-5 5 5 5-5"/>',
+    fullscreen: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+    "exit-fullscreen": '<path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/>',
+    screen: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m0-14v4m0 3h.01"/>',
     resize: '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6m8-4v4m-2-2h4"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
@@ -647,7 +656,10 @@ const ChartDrawing = (() => {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     const { layout, width, height, columns } = exportLayout(chart, items.length, ctx);
-    onLayout?.({ top: (58 + layout.y) / height, bottom: (58 + layout.bottom) / height });
+    onLayout?.({
+      top: (58 + layout.y) / height, bottom: (58 + layout.bottom) / height,
+      left: (28 + layout.x) / width, right: (28 + layout.right) / width,
+    });
     canvas.width = width;
     canvas.height = height;
     ctx.fillStyle = "white";

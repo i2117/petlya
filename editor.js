@@ -1090,7 +1090,7 @@
     const command = event.ctrlKey || event.metaKey;
     const copyingSelection = command && code === "KeyC" && target === byId("copy-content");
     const editing = !copyingSelection && target.matches("input, select, textarea, [contenteditable]");
-    if (event.defaultPrevented || document.querySelector("dialog[open]") || event.altKey || gesture) return;
+    if (event.defaultPrevented || byId("editor-page").hidden || document.querySelector("dialog[open]") || event.altKey || gesture) return;
     if (event.key === "Escape" && closeSelectionMenu(true)) {
       event.preventDefault();
       return;
@@ -1592,11 +1592,14 @@
   renderColors();
   syncDocument();
   save();
-  import("./knit-follow.mjs?v=1").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=3").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,
+    loadChart: M.loadChart,
     exportCanvas: D.exportCanvas,
+    icon: D.icon,
+    download,
   })).catch(() => {
     const button = byId("open-knit-follow");
     button.title = "Режим вязания не загрузился. Обновите страницу.";
