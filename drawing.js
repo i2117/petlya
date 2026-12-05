@@ -1,7 +1,7 @@
 "use strict";
 
 const ChartDrawing = (() => {
-  const emptyCellColor = "#d8d5dd";
+  const emptyCellColor = "#c6c1cd";
   const icons = {
     logo: '<path d="M5 19c5-3 12-8 12-13a2.8 2.8 0 0 0-5.6 0c0 3 2.4 4.7 7.2 8.1M5 13c3.1 2.8 7.6 5.1 13.3 6.2M5 7l3 3"/>',
     eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/>',
