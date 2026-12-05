@@ -1,4 +1,4 @@
-import { exportMarkedPng, initKnitMarks } from "./knit-marks.mjs?v=1";
+import { exportMarkedPng, initKnitMarks } from "./knit-marks.mjs?v=2";
 import { recognizeGrid } from "./knit-grid.mjs?v=1";
 
 const indexKey = "petlya.follow.index.v1";
@@ -62,6 +62,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   const setup = byId("setup");
   const rowsInput = byId("rows");
   const gridFrame = byId("grid-frame");
+  const gridHandles = byId("grid-handles");
   const progress = byId("progress-dialog");
   const progressInput = byId("progress-input");
   const fullscreen = byId("fullscreen");
@@ -69,7 +70,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   const next = byId("next");
   const undo = byId("undo");
   const sessionImages = new Map();
-  const sessionMarks = new Map();
+  const sessionMarkHistory = new Map();
   let sessions = [];
   let selected = null;
   let draft = null;
@@ -80,6 +81,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   let busy = false;
   let exporting = false;
   let pick = null;
+  let cornerDrag = null;
   let lock = null;
   let requestingLock = false;
   let editorScroll = 0;
@@ -104,9 +106,9 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
 
   const marks = initKnitMarks({
     paper,
-    onStrokes(id, strokes) {
-      sessionMarks.set(id, strokes);
-      if (!selected.temporary) write(marksKey(id), strokes, "Не удалось сохранить пометки в браузере.");
+    onHistory(id, history) {
+      sessionMarkHistory.set(id, history);
+      if (!selected.temporary) write(marksKey(id), history, "Не удалось сохранить пометки в браузере.");
     },
     onPreferences: (value) => write(preferencesKey, value, "Не удалось сохранить палитру пометок в браузере."),
   });
@@ -169,6 +171,33 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     if (show) gridFrame.style.setProperty("--follow-row-step", `${100 / rows}%`);
   }
 
+  function paintGridFrame() {
+    const { left = 0, right = 1, top, bottom } = draft;
+    gridFrame.style.left = `${left * 100}%`;
+    gridFrame.style.right = `${(1 - right) * 100}%`;
+    paintBand(gridFrame, top, bottom);
+    for (const [side, position] of Object.entries({ top, right, bottom, left })) {
+      gridHandles.style.setProperty(`--grid-${side}`, `${position * 100}%`);
+    }
+    paintRowGuides();
+  }
+
+  function moveCorner(vertical, horizontal, x, y) {
+    const { left = 0, right = 1, top, bottom } = draft;
+    draft[horizontal] = horizontal === "left" ? clamp(x, 0, right - minSpan) : clamp(x, left + minSpan, 1);
+    draft[vertical] = vertical === "top" ? clamp(y, 0, bottom - minSpan) : clamp(y, top + minSpan, 1);
+    paintGridFrame();
+  }
+
+  function finishCornerDrag(restore = false) {
+    if (!cornerDrag) return;
+    const { handle, pointer, vertical, horizontal, startX, startY } = cornerDrag;
+    cornerDrag = null;
+    handle.removeAttribute("data-dragging");
+    if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+    if (restore) moveCorner(vertical, horizontal, startX, startY);
+  }
+
   function center(y) {
     if (page.hidden || reader.hidden || !imageInfo) return;
     const outer = view.getBoundingClientRect();
@@ -211,6 +240,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     byId("row-actions").hidden = !selected || Boolean(draft);
     fullscreen.hidden = Boolean(draft);
     byId("modes").hidden = byId("progress").hidden = !selected || Boolean(draft);
+    gridHandles.hidden = !draft || Boolean(pick);
     paper.toggleAttribute("data-picking", Boolean(pick));
     const fitLabel = draft ? "Вписать картинку целиком" : "Вписать схему по ширине";
     byId("fit").title = fitLabel;
@@ -220,17 +250,15 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     if (!data) return;
     image.alt = `Схема вязания «${data.name}»`;
     const band = byId("active-band");
-    band.style.left = `${(data.left ?? 0) * 100}%`;
-    band.style.right = `${(1 - (data.right ?? 1)) * 100}%`;
     if (draft) {
       byId("save-setup").textContent = draft.id ? "Сохранить настройки" : "Подтвердить и начать";
       byId("save-setup").disabled = Boolean(pick);
       byId("pick").textContent = pick ? "Отменить выбор" : "Указать границы";
       byId("pick").setAttribute("aria-pressed", String(Boolean(pick)));
       const tips = {
-        recognized: "Сетка найдена. Проверьте рамку и число рядов.",
+        recognized: "Сетка найдена. Проверьте число рядов и при необходимости перетащите углы рамки.",
         unknown: "Не удалось распознать сетку. Введите число рядов и при необходимости укажите границы.",
-        edited: "Проверьте рамку и число рядов.",
+        edited: "Проверьте число рядов. Для уточнения границ перетащите углы рамки.",
       };
       byId("setup-tip").textContent = pick?.corner
         ? "Нажмите на противоположный угол сетки."
@@ -242,14 +270,14 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
         guide.style.left = `${pick.corner.x * 100}%`;
         guide.style.top = `${pick.corner.y * 100}%`;
       }
-      gridFrame.style.left = band.style.left;
-      gridFrame.style.right = band.style.right;
-      paintBand(gridFrame, draft.top, draft.bottom);
+      paintGridFrame();
       band.hidden = true;
       byId("shade-top").hidden = byId("shade-bottom").hidden = true;
     } else {
       byId("guide").hidden = true;
       gridFrame.hidden = true;
+      band.style.left = `${(data.left ?? 0) * 100}%`;
+      band.style.right = `${(1 - (data.right ?? 1)) * 100}%`;
       const completed = data.done >= data.rows;
       const focus = data.mode === "focus";
       const { current } = followBands(data);
@@ -267,25 +295,26 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     sizePaper();
   }
 
-  function showSession(session, info, strokes = []) {
+  function showSession(session, info, history) {
+    finishCornerDrag();
     if (draft) zoom = 1;
     selected = session;
     draft = null;
     pick = null;
     if (info !== imageInfo) showImage(info);
-    sessionMarks.set(session.id, strokes);
-    marks.setProject(selected, strokes);
+    sessionMarkHistory.set(session.id, history);
+    marks.setProject(selected, history);
     render();
     currentCenter();
   }
 
   async function loadSession(session) {
-    const [blob, strokes] = await Promise.all([
+    const [blob, history] = await Promise.all([
       sessionImages.get(session.id) ?? (storage.supportsBlobs && storage.read(imageKey(session.id))),
-      sessionMarks.get(session.id) ?? (!session.temporary && storage.read(marksKey(session.id))),
+      sessionMarkHistory.get(session.id) ?? (!session.temporary && storage.read(marksKey(session.id))),
     ]);
     if (!(blob instanceof Blob)) throw new Error("Картинка этой схемы недоступна. Загрузите её ещё раз.");
-    showSession(session, await decode(blob), strokes);
+    showSession(session, await decode(blob), history);
   }
 
   async function openSaved(session) {
@@ -345,6 +374,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
 
   function startSetup(data, gridStatus = "edited") {
     chooser.close();
+    finishCornerDrag();
     draft = { ...data, gridStatus };
     pick = null;
     marks.setProject(null);
@@ -403,6 +433,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     if (show === !page.hidden) return;
     if (show) editorScroll = window.scrollY;
     else {
+      finishCornerDrag(true);
       chooser.close();
       progress.close();
       byId("palette-dialog").close();
@@ -517,7 +548,64 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
 
   byId("align").addEventListener("click", () => startSetup(selected));
   rowsInput.addEventListener("input", () => paintRowGuides());
+  gridHandles.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest("[data-corner]");
+    if (!handle || !draft || pick || cornerDrag || event.button !== 0) return;
+    const [vertical, horizontal] = handle.dataset.corner.split(" ");
+    const rect = paper.getBoundingClientRect();
+    const startX = draft[horizontal] ?? (horizontal === "left" ? 0 : 1);
+    const startY = draft[vertical];
+    cornerDrag = {
+      handle, pointer: event.pointerId, vertical, horizontal, startX, startY,
+      offsetX: startX - (event.clientX - rect.left) / rect.width,
+      offsetY: startY - (event.clientY - rect.top) / rect.height,
+    };
+    handle.setPointerCapture(event.pointerId);
+    handle.setAttribute("data-dragging", "");
+    handle.focus({ preventScroll: true });
+    event.preventDefault();
+  });
+
+  function dragCorner(event) {
+    const { vertical, horizontal, offsetX, offsetY } = cornerDrag;
+    const rect = paper.getBoundingClientRect();
+    moveCorner(vertical, horizontal,
+      (event.clientX - rect.left) / rect.width + offsetX,
+      (event.clientY - rect.top) / rect.height + offsetY);
+  }
+
+  gridHandles.addEventListener("pointermove", (event) => {
+    if (cornerDrag?.pointer === event.pointerId) dragCorner(event);
+  });
+  gridHandles.addEventListener("pointerup", (event) => {
+    if (cornerDrag?.pointer !== event.pointerId) return;
+    dragCorner(event);
+    finishCornerDrag();
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    gridHandles.addEventListener(type, (event) => {
+      if (cornerDrag?.pointer === event.pointerId) finishCornerDrag(true);
+    });
+  }
+  gridHandles.addEventListener("keydown", (event) => {
+    const handle = event.target.closest("[data-corner]");
+    if (!handle || !draft || pick) return;
+    if (cornerDrag) {
+      if (event.key === "Escape") finishCornerDrag(true);
+      return;
+    }
+    const step = event.shiftKey ? 10 : 1;
+    const dx = { ArrowLeft: -step, ArrowRight: step }[event.key] ?? 0;
+    const dy = { ArrowUp: -step, ArrowDown: step }[event.key] ?? 0;
+    if (!dx && !dy) return;
+    event.preventDefault();
+    const [vertical, horizontal] = handle.dataset.corner.split(" ");
+    const x = draft[horizontal] ?? (horizontal === "left" ? 0 : 1);
+    moveCorner(vertical, horizontal, x + dx / imageInfo.width, draft[vertical] + dy / imageInfo.height);
+  });
+
   byId("pick").addEventListener("click", () => {
+    finishCornerDrag(true);
     pick = pick ? null : {};
     notice();
     render();
@@ -546,6 +634,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
     render();
   });
   byId("cancel-setup").addEventListener("click", () => task(async () => {
+    finishCornerDrag();
     if (selected) await loadSession(selected);
     else {
       if (imageInfo) URL.revokeObjectURL(imageInfo.url);
@@ -556,7 +645,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
   }));
   setup.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!draft || pick) return;
+    if (!draft || pick || cornerDrag) return;
     task(async () => {
       const { id, newId, blob, gridStatus, ...data } = draft;
       data.rows = rowsInput.valueAsNumber;
@@ -565,7 +654,7 @@ export function initKnitFollow({ storage, getChart, serializeChart, loadChart, e
       if (id) {
         draft = null;
         zoom = 1;
-        marks.setProject({ id, ...data }, sessionMarks.get(id));
+        marks.setProject({ id, ...data }, sessionMarkHistory.get(id));
         await update(data, true);
       } else {
         await register({ id: newId, ...data }, blob, imageInfo);

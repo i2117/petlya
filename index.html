@@ -8,10 +8,10 @@
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=15">
-  <link rel="stylesheet" href="knit-follow.css?v=5">
+  <link rel="stylesheet" href="knit-follow.css?v=6">
   <script defer src="model.js?v=14"></script>
   <script defer src="drawing.js?v=15"></script>
-  <script defer src="editor.js?v=20"></script>
+  <script defer src="editor.js?v=21"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -250,6 +250,12 @@
               <div id="follow-grid-frame" class="follow-grid-frame" hidden></div>
               <div id="follow-guide" class="follow-guide" hidden></div>
             </div>
+            <div class="follow-grid-handles" id="follow-grid-handles" role="group" aria-label="Углы рамки сетки" hidden>
+              <button class="follow-grid-handle" type="button" data-corner="top left" aria-label="Верхний левый угол"></button>
+              <button class="follow-grid-handle" type="button" data-corner="top right" aria-label="Верхний правый угол"></button>
+              <button class="follow-grid-handle" type="button" data-corner="bottom left" aria-label="Нижний левый угол"></button>
+              <button class="follow-grid-handle" type="button" data-corner="bottom right" aria-label="Нижний правый угол"></button>
+            </div>
           </div>
         </div>
       </div>
@@ -278,6 +284,10 @@
           <button type="button" class="icon-button" id="follow-pen" aria-pressed="true" aria-label="Перо" title="Перо"><span data-icon="pencil"></span></button>
           <button type="button" class="icon-button" id="follow-eraser" aria-pressed="false" aria-label="Ластик" title="Ластик"><span data-icon="eraser"></span></button>
           <label>Толщина <input id="follow-mark-width" type="range" min="0" max="100" value="15"></label>
+          <div class="follow-mark-history" role="group" aria-label="История пометок">
+            <button type="button" class="icon-button" id="follow-mark-undo" aria-label="Отменить пометку" title="Отменить пометку" disabled><span data-icon="undo"></span></button>
+            <button type="button" class="icon-button" id="follow-mark-redo" aria-label="Вернуть пометку" title="Вернуть пометку" disabled><span data-icon="redo"></span></button>
+          </div>
         </div>
       </footer>
 

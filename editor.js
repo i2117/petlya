@@ -1592,7 +1592,7 @@
   renderColors();
   syncDocument();
   save();
-  import("./knit-follow.mjs?v=3").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=4").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,

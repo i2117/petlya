@@ -57,7 +57,7 @@ export function exportMarkedPng(image, strokes) {
   }, "image/png"));
 }
 
-export function initKnitMarks({ paper, onStrokes, onPreferences }) {
+export function initKnitMarks({ paper, onHistory, onPreferences }) {
   const canvas = byId("mark-layer");
   const toggle = byId("marks");
   const palette = byId("palette-dialog");
@@ -65,16 +65,19 @@ export function initKnitMarks({ paper, onStrokes, onPreferences }) {
   const transparencyInput = byId("transparency");
   const thickness = byId("mark-width");
   const savedColors = byId("palette-colors");
+  const undo = byId("mark-undo");
+  const redo = byId("mark-redo");
   let preferences = { selected: defaultColor, colors: [defaultColor], thickness: defaultThickness };
   let chart = null;
   let strokes = [];
+  let applied = 0;
   let tool = null;
   let pending = null;
   let frame = 0;
 
   function draw() {
     frame = 0;
-    paint(canvas, strokes, pending);
+    paint(canvas, getStrokes(), pending);
   }
 
   function redraw() {
@@ -103,14 +106,43 @@ export function initKnitMarks({ paper, onStrokes, onPreferences }) {
     byId("mark-tools").hidden = !tool;
     byId("pen").setAttribute("aria-pressed", String(tool === "pen"));
     byId("eraser").setAttribute("aria-pressed", String(tool === "eraser"));
+    syncHistoryButtons();
   }
 
   function setProject(value, saved) {
     chart = value;
-    strokes = Array.isArray(saved) ? saved : [];
+    const history = Array.isArray(saved) ? { strokes: saved } : saved;
+    strokes = Array.isArray(history?.strokes) ? history.strokes : [];
+    applied = Number.isInteger(history?.applied) ? clamp(history.applied, 0, strokes.length) : strokes.length;
     setTool(null);
     canvas.hidden = !chart;
     redraw();
+  }
+
+  function getStrokes() {
+    return applied === strokes.length ? strokes : strokes.slice(0, applied);
+  }
+
+  function syncHistoryButtons() {
+    undo.disabled = !chart || Boolean(pending) || applied === 0;
+    redo.disabled = !chart || Boolean(pending) || applied === strokes.length;
+  }
+
+  function recordHistory() {
+    syncHistoryButtons();
+    redraw();
+    onHistory(chart.id, { strokes, applied });
+  }
+
+  function stepHistory(delta) {
+    if (!chart || pending) return;
+    const next = applied + delta;
+    if (next < 0 || next > strokes.length) return;
+    const focused = document.activeElement;
+    applied = next;
+    recordHistory();
+    if (focused === undo && undo.disabled) redo.focus({ preventScroll: true });
+    if (focused === redo && redo.disabled) undo.focus({ preventScroll: true });
   }
 
   function rowHeight() {
@@ -155,6 +187,7 @@ export function initKnitMarks({ paper, onStrokes, onPreferences }) {
     };
     paper.setPointerCapture(event.pointerId);
     event.preventDefault();
+    syncHistoryButtons();
     redraw();
   });
   paper.addEventListener("pointermove", (event) => {
@@ -169,14 +202,15 @@ export function initKnitMarks({ paper, onStrokes, onPreferences }) {
     appendPoint(event, paper.getBoundingClientRect());
     const { pointer, ...stroke } = pending;
     pending = null;
-    strokes = [...strokes, stroke];
-    redraw();
-    onStrokes(chart.id, strokes);
+    strokes = [...getStrokes(), stroke];
+    applied = strokes.length;
+    recordHistory();
   });
   for (const type of ["pointercancel", "lostpointercapture"]) {
     paper.addEventListener(type, (event) => {
       if (pending?.pointer !== event.pointerId) return;
       pending = null;
+      syncHistoryButtons();
       redraw();
     });
   }
@@ -239,6 +273,8 @@ export function initKnitMarks({ paper, onStrokes, onPreferences }) {
   });
   byId("pen").addEventListener("click", () => setTool("pen"));
   byId("eraser").addEventListener("click", () => setTool("eraser"));
+  undo.addEventListener("click", () => stepHistory(-1));
+  redo.addEventListener("click", () => stepHistory(1));
   thickness.addEventListener("input", () => {
     preferences = { ...preferences, thickness: thickness.valueAsNumber };
     updateWidthLabel();
@@ -275,6 +311,6 @@ export function initKnitMarks({ paper, onStrokes, onPreferences }) {
         renderPreferences();
       }
     },
-    getStrokes: () => strokes,
+    getStrokes,
   };
 }
