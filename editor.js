@@ -4,6 +4,10 @@
   const M = ChartModel;
   const D = ChartDrawing;
   const byId = (id) => document.getElementById(id);
+  const minZoom = .25;
+  const maxZoom = 24;
+  const zoomStep = 1.5;
+  const referenceCell = 24;
   const storageKey = "petlya.chart.v1";
   const projectsKey = "petlya.editor.projects.v1";
   const projectKey = (id) => `petlya.editor.project.v1.${id}`;
@@ -25,6 +29,7 @@
   const canvas = byId("chart");
   const scroller = byId("board-scroll");
   const paper = canvas.parentElement;
+  const stage = paper.parentElement;
   const ctx = canvas.getContext("2d");
   const base = document.createElement("canvas");
   const baseCtx = base.getContext("2d");
@@ -55,8 +60,10 @@
   let color = null;
   let applySymbol = true;
   let applyColor = false;
-  let zoom = 100;
+  let zoom = 1;
+  let zoomAnchor;
   let layout;
+  let layoutScale = 1;
   let scale = 1;
   let view;
   let rulers;
@@ -456,9 +463,9 @@
     byId("undo").disabled = !undo.length;
     byId("redo").disabled = !redo.length;
     byId("pin-labels").setAttribute("aria-pressed", String(chart.pinLabels));
-    byId("zoom-reset").textContent = `${zoom}%`;
-    byId("zoom-out").disabled = zoom <= 40;
-    byId("zoom-in").disabled = zoom >= 200;
+    byId("zoom-reset").textContent = `${Math.round(zoom * 100)}%`;
+    byId("zoom-out").disabled = zoom <= minZoom;
+    byId("zoom-in").disabled = zoom >= maxZoom;
     const selecting = mode === "select";
     byId("copy-selection").hidden = !selecting;
     byId("copy-content").disabled = !selection;
@@ -555,6 +562,27 @@
     if (!frame) frame = requestAnimationFrame(draw);
   }
 
+  function sizePaper() {
+    const padding = getComputedStyle(stage);
+    const width = Math.max(1, scroller.offsetWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight));
+    const height = Math.max(1, scroller.offsetHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom));
+    const reference = D.metrics(chart, referenceCell, baseCtx);
+    const cell = referenceCell * Math.min(width / reference.width, height / reference.height) * zoom;
+    // Shrink the whole layout at a distance, and keep rulers compact as the cells grow.
+    layoutScale = Math.min(1, cell / referenceCell);
+    layout = layoutScale < 1 ? reference : D.metrics(chart, cell, baseCtx);
+    paper.style.width = `${layout.width * layoutScale}px`;
+    paper.style.height = `${layout.height * layoutScale}px`;
+
+    if (zoomAnchor) {
+      const area = scroller.getBoundingClientRect();
+      const rect = paper.getBoundingClientRect();
+      scroller.scrollLeft += rect.left - area.left + (layout.x + zoomAnchor.col * layout.cell) * layoutScale - scroller.clientWidth / 2;
+      scroller.scrollTop += rect.top - area.top + (layout.y + zoomAnchor.row * layout.cell) * layoutScale - scroller.clientHeight / 2;
+      zoomAnchor = null;
+    }
+  }
+
   function measureView() {
     const area = scroller.getBoundingClientRect();
     const rect = paper.getBoundingClientRect();
@@ -562,8 +590,8 @@
     const y = Math.max(0, Math.floor(area.top - rect.top));
     return {
       x, y,
-      width: Math.max(1, Math.min(layout.width, Math.ceil(area.left + scroller.clientWidth - rect.left)) - x),
-      height: Math.max(1, Math.min(layout.height, Math.ceil(area.top + scroller.clientHeight - rect.top)) - y),
+      width: Math.max(1, Math.min(Math.ceil(rect.width), Math.ceil(area.left + scroller.clientWidth - rect.left)) - x),
+      height: Math.max(1, Math.min(Math.ceil(rect.height), Math.ceil(area.top + scroller.clientHeight - rect.top)) - y),
     };
   }
 
@@ -601,24 +629,28 @@
   function draw() {
     frame = 0;
     if (baseDirty) {
-      const baseSize = Math.max(13, Math.min(30, Math.floor((scroller.clientWidth - 88) / Math.max(18, Math.min(chart.cols, 28)))));
-      layout = D.metrics(chart, Math.max(6, Math.round(baseSize * zoom / 100)), baseCtx);
-      paper.style.width = `${layout.width}px`;
-      paper.style.height = `${layout.height}px`;
-      view = measureView();
+      sizePaper();
+      const visible = measureView();
+      view = {
+        x: visible.x / layoutScale,
+        y: visible.y / layoutScale,
+        width: visible.width / layoutScale,
+        height: visible.height / layoutScale,
+      };
       rulers = D.rulerPositions(layout, chart.pinLabels ? view : undefined);
-      scale = Math.min(devicePixelRatio || 1, 4096 / Math.max(view.width, view.height),
-        Math.sqrt(12000000 / (view.width * view.height)));
-      const width = Math.ceil(view.width * scale);
-      const height = Math.ceil(view.height * scale);
+      const pixelRatio = Math.min(devicePixelRatio || 1, 4096 / Math.max(visible.width, visible.height),
+        Math.sqrt(12000000 / (visible.width * visible.height)));
+      scale = pixelRatio * layoutScale;
+      const width = Math.ceil(visible.width * pixelRatio);
+      const height = Math.ceil(visible.height * pixelRatio);
       if (canvas.width !== width || canvas.height !== height) {
         base.width = canvas.width = width;
         base.height = canvas.height = height;
       }
-      canvas.style.left = `${view.x}px`;
-      canvas.style.top = `${view.y}px`;
-      canvas.style.width = `${view.width}px`;
-      canvas.style.height = `${view.height}px`;
+      canvas.style.left = `${visible.x}px`;
+      canvas.style.top = `${visible.y}px`;
+      canvas.style.width = `${visible.width}px`;
+      canvas.style.height = `${visible.height}px`;
       baseCtx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
       const displayedChart = gesture?.type === "stroke" ? strokePreview(gesture) : chart;
       D.drawChart(baseCtx, displayedChart, layout, view);
@@ -744,7 +776,17 @@
   }
 
   function setZoom(next) {
-    zoom = Math.max(40, Math.min(200, next));
+    const value = Math.max(minZoom, Math.min(maxZoom, next));
+    if (value === zoom) return;
+    if (layout && !zoomAnchor) {
+      const area = scroller.getBoundingClientRect();
+      const rect = paper.getBoundingClientRect();
+      zoomAnchor = {
+        col: ((area.left + scroller.clientWidth / 2 - rect.left) / layoutScale - layout.x) / layout.cell,
+        row: ((area.top + scroller.clientHeight / 2 - rect.top) / layoutScale - layout.y) / layout.cell,
+      };
+    }
+    zoom = value;
     updateTools();
     invalidate();
   }
@@ -756,7 +798,8 @@
   function pointerNumber(event) {
     if (!rulers) return null;
     const rect = paper.getBoundingClientRect();
-    return D.numberingHit(chart, layout, rulers, event.clientX - rect.left, event.clientY - rect.top, view);
+    return D.numberingHit(chart, layout, rulers,
+      (event.clientX - rect.left) / layoutScale, (event.clientY - rect.top) / layoutScale, view);
   }
 
   function axisArea(axis, start, end) {
@@ -846,8 +889,8 @@
   function pointerCell(event, clamp = false) {
     if (!layout) return null;
     const rect = paper.getBoundingClientRect();
-    let x = event.clientX - rect.left;
-    let y = event.clientY - rect.top;
+    let x = (event.clientX - rect.left) / layoutScale;
+    let y = (event.clientY - rect.top) / layoutScale;
     if (chart.pinLabels) {
       const { left, right, top, bottom } = rulers.content;
       if (!clamp && (x < left || x >= right || y < top || y >= bottom)) return null;
@@ -1116,16 +1159,17 @@
     if (!layout) return;
     const rect = paper.getBoundingClientRect();
     const area = scroller.getBoundingClientRect();
-    const x = rect.left + layout.x + cursor.col * layout.cell;
-    const y = rect.top + layout.y + cursor.row * layout.cell;
-    const left = area.left + 8 + (chart.pinLabels ? layout.leftRail : 0);
-    const right = area.left + scroller.clientWidth - 8 - (chart.pinLabels ? layout.rightRail : 0);
-    const top = area.top + 8 + (chart.pinLabels ? layout.columnRail : 0);
-    const bottom = area.top + scroller.clientHeight - 8 - (chart.pinLabels ? layout.columnRail : 0);
+    const cell = layout.cell * layoutScale;
+    const x = rect.left + layout.x * layoutScale + cursor.col * cell;
+    const y = rect.top + layout.y * layoutScale + cursor.row * cell;
+    const left = area.left + 8 + (chart.pinLabels ? layout.leftRail * layoutScale : 0);
+    const right = area.left + scroller.clientWidth - 8 - (chart.pinLabels ? layout.rightRail * layoutScale : 0);
+    const top = area.top + 8 + (chart.pinLabels ? layout.columnRail * layoutScale : 0);
+    const bottom = area.top + scroller.clientHeight - 8 - (chart.pinLabels ? layout.columnRail * layoutScale : 0);
     if (x < left) scroller.scrollLeft -= left - x;
-    if (x + layout.cell > right) scroller.scrollLeft += x + layout.cell - right;
+    if (x + cell > right) scroller.scrollLeft += x + cell - right;
     if (y < top) scroller.scrollTop -= top - y;
-    if (y + layout.cell > bottom) scroller.scrollTop += y + layout.cell - bottom;
+    if (y + cell > bottom) scroller.scrollTop += y + cell - bottom;
   }
 
   function useKeyboardTool() {
@@ -1409,9 +1453,9 @@
   byId("eyedropper").addEventListener("click", () => setMode(mode === "sample" ? "brush" : "sample"));
   byId("apply-symbol").addEventListener("change", (event) => { applySymbol = event.target.checked; updateTools(); requestPaint(); });
   byId("apply-color").addEventListener("change", (event) => { applyColor = event.target.checked; updateTools(); requestPaint(); });
-  byId("zoom-out").addEventListener("click", () => setZoom(zoom - 20));
-  byId("zoom-in").addEventListener("click", () => setZoom(zoom + 20));
-  byId("zoom-reset").addEventListener("click", () => setZoom(100));
+  byId("zoom-out").addEventListener("click", () => setZoom(zoom / zoomStep));
+  byId("zoom-in").addEventListener("click", () => setZoom(zoom * zoomStep));
+  byId("zoom-reset").addEventListener("click", () => setZoom(1));
   byId("undo").addEventListener("click", () => moveThroughHistory(undo, redo));
   byId("redo").addEventListener("click", () => moveThroughHistory(redo, undo));
   const selectionTools = byId("selection-tools");
@@ -1514,7 +1558,7 @@
     const data = new FormData(event.target);
     replaceChart(M.newChart(String(data.get("title")), Number(data.get("rows")), Number(data.get("cols"))), newProjectId());
     byId("new-dialog").close();
-    setZoom(100);
+    setZoom(1);
   });
   byId("help").addEventListener("click", () => byId("help-dialog").showModal());
   let knitTools;
@@ -1525,7 +1569,7 @@
         const tools = await (knitTools ??= import("./knit-preview.mjs?v=3")
           .then(({ setup }) => setup((next) => {
             replaceChart(next, newProjectId());
-            setZoom(100);
+            setZoom(1);
             notify("Схема открыта. К предыдущей можно вернуться через «Отменить».");
           }))
           .catch((error) => {
@@ -1617,7 +1661,7 @@
       openProject: () => runEditorProjectAction(async () => {
         if (id !== chartId) {
           replaceChart(M.loadChart(await storage.read(projectKey(id))), id);
-          setZoom(100);
+          setZoom(1);
         }
         editorChooser.close();
       }, "Не удалось открыть сохранённую схему."),
@@ -1671,7 +1715,7 @@
       chart = next ?? M.newChart("Новая схема", 14, 18);
       resetChartSelection();
       syncDocument();
-      setZoom(100);
+      setZoom(1);
       chartSaved = true;
       updateSaveStatus();
     } else {
@@ -1728,7 +1772,7 @@
         renderSymbols();
       }
       replaceChart(imported, newProjectId());
-      setZoom(100);
+      setZoom(1);
       editorChooser.close();
       notify("Схема открыта.");
     } catch (error) {
