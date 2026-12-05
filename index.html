@@ -7,11 +7,11 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <link rel="stylesheet" href="knit-follow.css?v=8">
   <script defer src="model.js?v=15"></script>
   <script defer src="drawing.js?v=16"></script>
-  <script defer src="editor.js?v=23"></script>
+  <script defer src="editor.js?v=24"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -39,6 +39,7 @@
       <div class="document-feature-actions">
         <button id="open-knit-follow" class="button primary" type="button" aria-controls="knit-follow" disabled><span data-icon="check-circle"></span>Вязание</button>
         <button id="open-patterns" class="button secondary" type="button"><span data-icon="list"></span>Коллекция схем</button>
+        <button id="open-editor-projects" class="button secondary" type="button" aria-haspopup="dialog" aria-controls="editor-open-dialog"><span data-icon="folder"></span>Схемы в работе</button>
         <button id="open-knit-preview" class="button secondary" type="button"><span data-icon="image"></span>Предпросмотр</button>
       </div>
       <div class="document-actions">

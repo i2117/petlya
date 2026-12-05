@@ -1601,10 +1601,12 @@
   }
 
   const editorChooser = byId("editor-open-dialog");
+  const editorChooserTitle = byId("editor-open-title");
   const closeEditorChooser = editorChooser.querySelector("[data-close]");
   const editorOpenOptions = byId("editor-open-options");
   const editorUpload = byId("editor-upload-json");
   const editorOpenError = byId("editor-open-error");
+  const editorSavedTitle = byId("editor-saved-title");
   const editorProjectList = byId("editor-projects");
   let editorProjectBusy = false;
 
@@ -1623,7 +1625,8 @@
         if (!await confirmProjectDeletion(editorChooser, name, "Схема будет удалена из сохранённых в редакторе.")) return;
         await runEditorProjectAction(() => deleteEditorProject(id), "Не удалось удалить схему. Попробуйте ещё раз.");
         if (editorChooser.open && !editorProjectList.contains(document.activeElement)) {
-          (editorProjectList.querySelector("button") ?? editorUpload).focus();
+          const emptyListFocus = editorUpload.hidden ? closeEditorChooser : editorUpload;
+          (editorProjectList.querySelector("button") ?? emptyListFocus).focus();
         }
       },
     })));
@@ -1677,7 +1680,11 @@
     renderEditorProjects();
   }
 
-  byId("open-project").addEventListener("click", () => {
+  function openEditorChooser(projectsOnly) {
+    editorChooser.toggleAttribute("data-projects-only", projectsOnly);
+    editorChooserTitle.textContent = projectsOnly ? "Схемы в работе" : "Открыть схему";
+    editorOpenOptions.setAttribute("aria-label", projectsOnly ? "Сохранённые схемы" : "Источники схем");
+    editorUpload.hidden = editorSavedTitle.hidden = projectsOnly;
     editorOpenError.textContent = "";
     renderEditorProjects();
     editorChooser.showModal();
@@ -1688,7 +1695,10 @@
       for (const { id } of projects) knownProjects.add(id);
       renderEditorProjects();
     }, "Не удалось прочитать список сохранённых схем.");
-  });
+  }
+
+  byId("open-project").addEventListener("click", () => openEditorChooser(false));
+  byId("open-editor-projects").addEventListener("click", () => openEditorChooser(true));
   editorChooser.addEventListener("cancel", (event) => {
     if (editorProjectBusy) event.preventDefault();
   });
