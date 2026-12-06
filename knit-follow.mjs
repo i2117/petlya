@@ -855,6 +855,14 @@ export function initKnitFollow({
   }
   stitchUndo.addEventListener("click", () => moveStitchHistory(-1));
   stitchRedo.addEventListener("click", () => moveStitchHistory(1));
+  document.addEventListener("keydown", (event) => {
+    if (page.hidden || stitchTools.hidden || event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    const button = event.code === "KeyZ" ? stitchUndo : event.code === "KeyY" ? stitchRedo : null;
+    if (!button || button.disabled || document.querySelector("dialog[open]")) return;
+    if (event.target.isContentEditable || event.target.closest?.("input, select, textarea")) return;
+    event.preventDefault();
+    button.click();
+  });
   byId("marks").addEventListener("click", () => setStitchTool(false));
   byId("statistics").addEventListener("click", () => {
     if (!requireStitchGrid()) return;

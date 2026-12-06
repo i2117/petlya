@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="knit-follow.css?v=9">
   <script defer src="model.js?v=15"></script>
   <script defer src="drawing.js?v=20"></script>
-  <script defer src="editor.js?v=27"></script>
+  <script defer src="editor.js?v=28"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -292,8 +292,8 @@
           <button class="icon-button follow-framed" id="follow-fullscreen" type="button" aria-pressed="false" aria-label="Полноэкранный режим" title="Полноэкранный режим"><span data-icon="fullscreen"></span></button>
         </div>
         <div class="follow-mark-tools" id="follow-stitch-tools" role="group" aria-label="История отметок петель" hidden>
-          <button type="button" class="icon-button" id="follow-stitch-undo" aria-label="Отменить отметку петель" title="Отменить отметку петель" disabled><span data-icon="undo"></span></button>
-          <button type="button" class="icon-button" id="follow-stitch-redo" aria-label="Вернуть отметку петель" title="Вернуть отметку петель" disabled><span data-icon="redo"></span></button>
+          <button type="button" class="icon-button" id="follow-stitch-undo" aria-label="Отменить отметку петель" aria-keyshortcuts="Control+Z" title="Отменить отметку петель (Ctrl+Z)" disabled><span data-icon="undo"></span></button>
+          <button type="button" class="icon-button" id="follow-stitch-redo" aria-label="Вернуть отметку петель" aria-keyshortcuts="Control+Y" title="Вернуть отметку петель (Ctrl+Y)" disabled><span data-icon="redo"></span></button>
         </div>
         <div class="follow-mark-tools" id="follow-mark-tools" role="group" aria-label="Инструменты пометок" hidden>
           <button type="button" class="icon-button" id="follow-pen" aria-pressed="true" aria-label="Перо" title="Перо"><span data-icon="pencil"></span></button>

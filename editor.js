@@ -1901,7 +1901,7 @@
   renderColors();
   syncDocument();
   if (migrateChart || saved.initialize) save();
-  import("./knit-follow.mjs?v=7").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=8").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,
