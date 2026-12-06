@@ -2,6 +2,7 @@
 
 const ChartDrawing = (() => {
   const emptyCellColor = "#d6d2df";
+  const loopPath = '<path d="M6 21c1.5-5 12-7.5 12-14a6 6 0 0 0-12 0c0 6.5 10.5 9 12 14"/>';
   const icons = {
     logo: '<path d="M5 19c5-3 12-8 12-13a2.8 2.8 0 0 0-5.6 0c0 3 2.4 4.7 7.2 8.1M5 13c3.1 2.8 7.6 5.1 13.3 6.2M5 7l3 3"/>',
     eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/>',
@@ -23,7 +24,8 @@ const ChartDrawing = (() => {
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 1 1 4.7 2.5c-1.3.9-1.8 1.3-1.8 2.5m0 2.8h.01"/>',
     symbols: '<path d="M6 5v14m6-11a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm8-3v14"/>',
     "knit-stitch": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8"/>',
-    "knit-loop": '<path d="M5 4c.6 7.6 3.8 13.2 7 16 3.2-2.8 6.4-8.4 7-16"/>',
+    "knit-loop": loopPath,
+    "knit-loop-count": `<g transform="translate(-1 4) scale(.84)">${loopPath}</g><path d="m16 3 5 5m0-5-5 5"/>`,
     "knitting-needles": '<path d="M3.5 3.5 16 10M20.5 3.5 8 10M2.8 4.8l1.4-2.6m15.6 0 1.4 2.6M5 10h14v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9Z"/><path stroke-width="1.15" d="m8 13 1.4 1.7 1.4-1.7m2.4 0 1.4 1.7 1.4-1.7m-8 3.4 1.4 1.7 1.4-1.7m2.4 0 1.4 1.7 1.4-1.7"/>',
     "knit-cable": '<path d="M3 17h3c4 0 8-10 12-10h3M3 7h3c1.7 0 3.3 1.6 4.9 3.7m2.2 2.6c1.6 2.1 3.2 3.7 4.9 3.7h3"/>',
     "magic-wand": '<path d="m4 19 9-9 2 2-9 9-2-2Zm8-8 2 2M16 3v4m-2-2h4m2 5v4m-2-2h4M7 4v4M5 6h4"/>',

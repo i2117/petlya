@@ -53,6 +53,7 @@
 }
 .follow-modes { margin-inline-start: 4px; padding: 1px; }
 .follow-modes .icon-button { width: 35px; height: 32px; min-height: 32px; border-radius: 7px; }
+.follow-stitch-count { border-color: var(--line); }
 .follow-notice { margin-top: 3px; color: #7f314b; font-size: .875rem; }
 .follow-empty {
   min-height: 0;
@@ -112,6 +113,20 @@
 .follow-paper[data-marking="eraser"] { cursor: cell; }
 .follow-paper[data-marking], .follow-paper[data-stitching] { touch-action: none; }
 .follow-paper img { display: block; width: 100%; height: auto; user-select: none; }
+.follow-stitch-count-tip {
+  position: fixed;
+  z-index: 2;
+  min-width: 28px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #302542;
+  color: white;
+  text-align: center;
+  font-size: .875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .follow-overlay, .follow-mark-layer, .follow-grid-handles { position: absolute; inset: 0; pointer-events: none; }
 .follow-stitch-layer { position: absolute; pointer-events: none; image-rendering: pixelated; }
 .follow-mark-layer { width: 100%; height: 100%; }
@@ -265,8 +280,10 @@
   .follow-footer .follow-go { font-size: .8125rem; padding-inline: 5px; }
 }
 @media (max-width: 370px) {
+  .follow-toolbar { flex-wrap: wrap; }
+  .follow-page-actions { margin-inline-start: auto; }
   .follow-head .button.primary, #follow-save { padding-inline: 6px; font-size: .8125rem; }
-  .follow-modes .icon-button, #follow-awake, #follow-close { width: 28px; padding: 0; }
+  .follow-modes .icon-button, .follow-stitch-count, #follow-awake, #follow-close { width: 28px; padding: 0; }
   .follow-go-label { display: none; }
   .follow-go > [data-icon] { display: inline-grid; }
   .follow-footer .follow-go { width: 29px; padding: 0; }

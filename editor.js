@@ -266,6 +266,7 @@
       });
       knownProjects.add(id);
       projects = index.projects;
+      if (!homePage.hidden) renderHomeEditorProjects();
       migrateChart = false;
       chartSaved = true;
     } catch {
@@ -1608,6 +1609,8 @@
       open.append(label);
     }
     open.addEventListener("click", openProject);
+    row.append(open);
+    if (!deleteProject) return row;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "icon-button saved-project-delete";
@@ -1619,7 +1622,7 @@
     icon.innerHTML = D.icon("trash");
     remove.append(icon);
     remove.addEventListener("click", deleteProject);
-    row.append(open, remove);
+    row.append(remove);
     return row;
   }
 
@@ -1647,17 +1650,34 @@
   const editorOpenError = byId("editor-open-error");
   const editorSavedTitle = byId("editor-saved-title");
   const editorProjectList = byId("editor-projects");
+  const homeEditorList = byId("home-editor-projects");
+  const homeEditorError = byId("home-editor-error");
   let editorProjectBusy = false;
+
+  async function openEditorProject(id) {
+    if (id === chartId) return;
+    replaceChart(M.loadChart(await storage.read(projectKey(id))), id);
+    setZoom(1);
+  }
+
+  function renderHomeEditorProjects() {
+    homeEditorList.replaceChildren(...projects.slice().reverse().map(({ id, name }) => savedProjectRow({
+      name,
+      active: id === chartId,
+      openProject: () => runEditorProjectAction(async () => {
+        await openEditorProject(id);
+        if (!homePage.hidden) location.hash = "editor";
+      }, "Не удалось открыть сохранённую схему.", homeEditorError),
+    })));
+    byId("home-editor-empty").hidden = Boolean(projects.length);
+  }
 
   function renderEditorProjects() {
     editorProjectList.replaceChildren(...projects.slice().reverse().map(({ id, name }) => savedProjectRow({
       name,
       active: id === chartId,
       openProject: () => runEditorProjectAction(async () => {
-        if (id !== chartId) {
-          replaceChart(M.loadChart(await storage.read(projectKey(id))), id);
-          setZoom(1);
-        }
+        await openEditorProject(id);
         editorChooser.close();
       }, "Не удалось открыть сохранённую схему."),
       deleteProject: async () => {
@@ -1672,19 +1692,31 @@
     byId("editor-saved-empty").hidden = Boolean(projects.length);
   }
 
-  async function runEditorProjectAction(action, failure) {
+  async function runEditorProjectAction(action, failure, error = editorOpenError) {
     if (editorProjectBusy) return;
     const focused = document.activeElement;
     editorProjectBusy = editorOpenOptions.disabled = closeEditorChooser.disabled = true;
-    editorOpenError.textContent = "";
+    error.textContent = "";
     try {
       await action();
     } catch {
-      editorOpenError.textContent = failure;
+      error.textContent = failure;
     } finally {
       editorProjectBusy = editorOpenOptions.disabled = closeEditorChooser.disabled = false;
       if (editorChooser.open && focused?.isConnected) focused.focus();
     }
+  }
+
+  async function findEditorChart(name, matches) {
+    if (chart.title === name && await matches(chart)) return chart;
+    for (const { id, name: projectName } of projects) {
+      if (id === chartId || projectName !== name) continue;
+      try {
+        const saved = M.loadChart(await storage.read(projectKey(id)));
+        if (await matches(saved)) return saved;
+      } catch { /* Another project with this name may still match. */ }
+    }
+    return null;
   }
 
   async function deleteEditorProject(id) {
@@ -1874,10 +1906,18 @@
   renderSymbols();
   renderColors();
   syncDocument();
+  renderHomeEditorProjects();
+  window.addEventListener("hashchange", () => {
+    if (!homePage.hidden) {
+      homeEditorError.textContent = "";
+      renderHomeEditorProjects();
+    }
+  });
   if (migrateChart || saved.initialize) save();
-  import("./knit-follow.mjs?v=9").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=10").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
+    findEditorChart,
     serializeChart: M.serializeChart,
     loadChart: M.loadChart,
     emptyCellSymbol: M.emptyCellSymbol,
@@ -1890,5 +1930,6 @@
     const notice = byId("follow-notice");
     notice.textContent = "Не удалось загрузить Вязание. Обновите страницу.";
     notice.hidden = false;
+    byId("home-follow-error").textContent = notice.textContent;
   });
 })();

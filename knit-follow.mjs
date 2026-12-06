@@ -1,13 +1,14 @@
 import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=4";
 import { recognizeGrid } from "./knit-grid.mjs?v=2";
 import {
-  chartStitchGrid, editStitchRange, paintStitchRow, resizeStitchEdits, resizeStitchHistory,
+  chartStitchGrid, chartStitchSymbols, countMatchingStitches, editStitchRange, paintStitchRow, resizeStitchEdits, resizeStitchHistory,
   setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
-} from "./knit-stitches.mjs?v=2";
+} from "./knit-stitches.mjs?v=3";
 
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
 const marksKey = (id) => `petlya.follow.marks.v1.${id}`;
+const symbolsKey = (id) => `petlya.follow.symbols.v1.${id}`;
 const preferencesKey = "petlya.follow.mark-preferences.v1";
 const stitchPreferencesKey = "petlya.follow.stitch-preferences.v1";
 const stitchPaletteTitle = "Палитра отметок петель";
@@ -58,9 +59,12 @@ async function decode(blob) {
 }
 
 export function initKnitFollow({
-  storage, getChart, serializeChart, loadChart, emptyCellSymbol, exportCanvas, icon, download, savedProjectRow, confirmProjectDeletion,
+  storage, getChart, findEditorChart, serializeChart, loadChart, emptyCellSymbol, exportCanvas, icon, download, savedProjectRow, confirmProjectDeletion,
 }) {
   const page = document.getElementById("knit-follow");
+  const home = document.getElementById("home-page");
+  const homeProjects = document.getElementById("home-follow-projects");
+  const homeError = document.getElementById("home-follow-error");
   const chooser = byId("open-dialog");
   const closeChooser = chooser.querySelector("[data-close]");
   const reader = byId("reader");
@@ -82,14 +86,20 @@ export function initKnitFollow({
   const stitchRedo = byId("stitch-redo");
   const stitchLayer = byId("stitch-layer");
   const stitchContext = stitchLayer.getContext("2d");
+  const stitchCount = byId("stitch-count");
+  const stitchCountTip = byId("stitch-count-tip");
+  const stitchCountLabel = stitchCount.getAttribute("aria-label");
   const fullscreen = byId("fullscreen");
   const awake = byId("awake");
   const next = byId("next");
   const undo = byId("undo");
   const sessionImages = new Map();
   const sessionMarkHistory = new Map();
+  const temporarySymbols = new Map();
   let sessions = [];
   let selected = null;
+  let selectedSymbols = null;
+  let countStitches = false;
   let draft = null;
   let zoom = 1;
   let imageInfo = null;
@@ -118,13 +128,13 @@ export function initKnitFollow({
     return queue;
   }
 
-  function saveIndex(activateOnly = false) {
+  function saveIndex(activateOnly = false, symbols) {
     const session = selected;
     if (session.temporary) return;
     return enqueue(() => storage.update(indexKey, (previous) => {
       if (!previous?.sessions?.some(({ id }) => id === session.id)) throw new Error("Схема уже удалена.");
       const sessions = activateOnly ? previous.sessions : previous.sessions.map((saved) => saved.id === session.id ? session : saved);
-      return { value: { sessions, active: session.id } };
+      return { value: { sessions, active: session.id }, writes: symbols ? [[symbolsKey(session.id), symbols]] : [] };
     }), "Не удалось сохранить прогресс в браузере. Текущий сеанс остаётся открыт.");
   }
 
@@ -206,6 +216,25 @@ export function initKnitFollow({
     byId("align").hidden = selected?.kind !== "image" || Boolean(draft);
   }
 
+  function renderHomeProjects() {
+    const items = sessions.filter((session) => !session.temporary).reverse().map((session) => savedProjectRow({
+      name: session.name,
+      detail: `${session.done} / ${session.rows}`,
+      active: session.id === selected?.id && !draft,
+      openProject: () => task(async () => {
+        await openSaved(session);
+        if (!home.hidden) location.hash = "knitting";
+      }, "Не удалось открыть сохранённую схему.", homeError),
+    }));
+    homeProjects.replaceChildren(...items);
+    document.getElementById("home-follow-empty").hidden = Boolean(items.length);
+    updateHomeActions();
+  }
+
+  function updateHomeActions() {
+    for (const button of homeProjects.querySelectorAll("button")) button.disabled = busy;
+  }
+
   function showImage(info) {
     if (imageInfo) URL.revokeObjectURL(imageInfo.url);
     imageInfo = info;
@@ -219,6 +248,7 @@ export function initKnitFollow({
 
   function sizePaper() {
     if (!imageInfo || page.hidden || reader.hidden) return;
+    stitchCountTip.hidden = true;
     const availableWidth = Math.max(1, view.clientWidth - 16);
     const previewWidth = Math.max(1, view.clientHeight - 16) * imageInfo.width / imageInfo.height;
     const available = draft ? Math.min(availableWidth, previewWidth) : availableWidth;
@@ -305,6 +335,8 @@ export function initKnitFollow({
     closeChooser.disabled = busy;
     byId("save").disabled = busy || exporting || !selected || Boolean(draft);
     stitchPalette.disabled = stitchTool.disabled = byId("statistics").disabled = busy;
+    stitchCount.disabled = busy || !selectedSymbols;
+    updateHomeActions();
     syncStitchHistory();
   }
 
@@ -317,7 +349,10 @@ export function initKnitFollow({
     byId("row-actions").hidden = !selected || Boolean(draft);
     byId("statistics").hidden = !selected || Boolean(draft);
     fullscreen.hidden = Boolean(draft);
-    byId("modes").hidden = byId("progress").hidden = !selected || Boolean(draft);
+    stitchCount.hidden = byId("modes").hidden = byId("progress").hidden = !selected || Boolean(draft);
+    stitchCount.title = selectedSymbols ? stitchCountLabel : `${stitchCountLabel} доступен для схем с обозначениями из редактора или JSON`;
+    stitchCount.setAttribute("aria-pressed", String(countStitches && Boolean(selectedSymbols)));
+    stitchCountTip.hidden = true;
     gridHandles.hidden = !draft || Boolean(pick);
     paper.toggleAttribute("data-picking", Boolean(pick));
     const fitLabel = draft ? "Вписать картинку целиком" : "Вписать схему по ширине";
@@ -377,11 +412,12 @@ export function initKnitFollow({
     sizePaper();
   }
 
-  function showSession(session, info, history) {
+  function showSession(session, info, history, symbols) {
     finishCornerDrag();
     setStitchTool(false);
     if (draft) zoom = 1;
     selected = session;
+    selectedSymbols = symbols ?? null;
     draft = null;
     pick = null;
     if (info !== imageInfo) showImage(info);
@@ -391,10 +427,24 @@ export function initKnitFollow({
     currentCenter();
   }
 
-  async function loadSession(session, chartGrid) {
-    const [blob, history] = await Promise.all([
+  const chartSourceId = (chart) => sourceId("chart", new TextEncoder().encode(JSON.stringify(serializeChart(chart))));
+
+  async function readStitchSymbols(session) {
+    if (session.kind !== "chart") return null;
+    if (session.temporary) return temporarySymbols.get(session.id);
+    if (selected?.id === session.id && selectedSymbols) return selectedSymbols;
+    const saved = await storage.read(symbolsKey(session.id));
+    if (saved) return saved;
+    // Earlier versions saved the rendered PNG. Recover symbols when the exact editor project still exists.
+    const original = await findEditorChart(session.name, async (chart) => await chartSourceId(chart) === session.id);
+    return original && chartStitchSymbols(original, emptyCellSymbol);
+  }
+
+  async function loadSession(session, chartGrid, suppliedSymbols) {
+    const [blob, history, symbols] = await Promise.all([
       sessionImages.get(session.id) ?? (storage.supportsBlobs && storage.read(imageKey(session.id))),
       sessionMarkHistory.get(session.id) ?? (!session.temporary && storage.read(marksKey(session.id))),
+      suppliedSymbols ?? readStitchSymbols(session).catch(() => null),
     ]);
     if (!(blob instanceof Blob)) throw new Error("Картинка этой схемы недоступна. Загрузите её ещё раз.");
     const info = await decode(blob);
@@ -406,13 +456,14 @@ export function initKnitFollow({
       session = { ...session, cols: clamp(Math.round(session.rows * gridWidth / gridHeight), 1, 500) };
     }
     sessions = sessions.map((saved) => saved.id === session.id ? session : saved);
-    showSession(session, info, history);
+    showSession(session, info, history, symbols);
   }
 
-  async function openSaved(session, chartGrid) {
-    await loadSession(session, chartGrid);
+  async function openSaved(session, chartGrid, symbols) {
+    await loadSession(session, chartGrid, symbols);
     chooser.close();
-    await saveIndex(!chartGrid);
+    if (session.temporary && symbols) temporarySymbols.set(session.id, symbols);
+    await saveIndex(!chartGrid, symbols);
   }
 
   async function deleteSaved(session) {
@@ -425,15 +476,17 @@ export function initKnitFollow({
           sessions: (previous?.sessions ?? []).filter(({ id }) => id !== session.id),
           active: previous?.active === session.id ? null : previous?.active,
         },
-        removals: [imageKey(session.id), marksKey(session.id)],
+        removals: [imageKey(session.id), marksKey(session.id), symbolsKey(session.id)],
       }));
     }
     sessions = remaining;
     sessionImages.delete(session.id);
     sessionMarkHistory.delete(session.id);
+    temporarySymbols.delete(session.id);
     if (isActive) {
       setStitchTool(false);
       selected = null;
+      selectedSymbols = null;
       marks.setProject(null);
       if (!draft || draft.id === session.id) clearImage();
     }
@@ -448,22 +501,25 @@ export function initKnitFollow({
     image.removeAttribute("src");
   }
 
-  async function task(action, failure) {
+  async function task(action, failure, errorTarget) {
     if (busy) return;
     busy = true;
     updateActions();
     notice();
+    if (errorTarget) errorTarget.textContent = "";
     try {
       await action();
     } catch (error) {
-      notice(failure || error.message || "Не удалось открыть схему.");
+      const message = failure || error.message || "Не удалось открыть схему.";
+      if (errorTarget) errorTarget.textContent = message;
+      else notice(message);
     } finally {
       busy = false;
       updateActions();
     }
   }
 
-  async function register(session, blob, info) {
+  async function register(session, blob, info, symbols) {
     let matchingSession;
     try {
       if (!storage.supportsBlobs) throw new Error();
@@ -474,12 +530,13 @@ export function initKnitFollow({
         if (matchingSession) return { value: { sessions: saved, active: session.id } };
         return {
           value: { sessions: [...saved, session], active: session.id },
-          writes: [[imageKey(session.id), blob]],
+          writes: [[imageKey(session.id), blob], ...(symbols ? [[symbolsKey(session.id), symbols]] : [])],
         };
       });
     } catch {
       matchingSession = null;
       sessionImages.set(session.id, blob);
+      if (symbols) temporarySymbols.set(session.id, symbols);
       session.temporary = true;
       notice("Браузер не смог сохранить схему. Она доступна до перезагрузки страницы.");
     }
@@ -488,10 +545,10 @@ export function initKnitFollow({
       sessions.push(matchingSession);
       const chartGrid = session.kind === "chart" && !matchingSession.emptyStitches
         ? { cols: session.cols, emptyStitches: session.emptyStitches } : undefined;
-      return openSaved(matchingSession, chartGrid);
+      return openSaved(matchingSession, chartGrid, symbols);
     }
     sessions.push(session);
-    showSession(session, info);
+    showSession(session, info, undefined, symbols);
     chooser.close();
   }
 
@@ -577,6 +634,7 @@ export function initKnitFollow({
     if (active === !page.hidden) return;
     active = !page.hidden;
     if (!active) {
+      stitchCountTip.hidden = true;
       finishCornerDrag(true);
       marks.setTool(null);
       setStitchTool(false);
@@ -589,26 +647,23 @@ export function initKnitFollow({
     currentCenter();
     byId("title").focus({ preventScroll: true });
     refreshLock();
-    if (loaded) return;
+    if (loaded || busy) return;
     loaded = true;
     await task(async () => {
-      const [saved, preferences, stitchColors] = await Promise.all([
-        Promise.resolve().then(() => storage.read(indexKey)).catch(() => null),
-        Promise.resolve().then(() => storage.read(preferencesKey)).catch(() => null),
-        Promise.resolve().then(() => storage.read(stitchPreferencesKey)).catch(() => null),
-      ]);
-      marks.restore(preferences);
-      if (stitchColors?.selected && Array.isArray(stitchColors.colors)) {
-        stitchPreferences = stitchColors;
-        renderStitchPalette();
-      }
-      sessions = Array.isArray(saved?.sessions) ? saved.sessions.filter((session) => !session.temporary) : [];
+      const saved = await initialized;
+      if (selected || page.hidden) return;
       const last = saved?.active === null ? null : sessions.find(({ id }) => id === saved?.active) ?? sessions.at(-1);
       if (last) await loadSession(last);
     });
   }
 
-  window.addEventListener("hashchange", refreshPage);
+  window.addEventListener("hashchange", () => {
+    if (!home.hidden) {
+      homeError.textContent = "";
+      renderHomeProjects();
+    }
+    refreshPage();
+  });
   image.addEventListener("load", () => {
     sizePaper();
     currentCenter();
@@ -635,11 +690,12 @@ export function initKnitFollow({
   });
 
   async function openChart(chart) {
-    const id = await sourceId("chart", new TextEncoder().encode(JSON.stringify(serializeChart(chart))));
+    const id = await chartSourceId(chart);
     const existing = sessions.find((session) => session.id === id);
-    if (existing?.emptyStitches) return openSaved(existing);
+    const symbols = chartStitchSymbols(chart, emptyCellSymbol);
+    if (existing?.emptyStitches) return openSaved(existing, undefined, symbols);
     const chartGrid = chartStitchGrid(chart, emptyCellSymbol);
-    if (existing) return openSaved(existing, chartGrid);
+    if (existing) return openSaved(existing, chartGrid, symbols);
     let bounds;
     const canvas = await exportCanvas(chart, (value) => { bounds = value; });
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -647,7 +703,7 @@ export function initKnitFollow({
     return register({
       id, kind: "chart", name: chart.title, rows: chart.rows, direction: "up",
       step: chart.oddRows ? 2 : 1, ...bounds, ...chartGrid, done: 0, mode: "overview",
-    }, blob, await decode(blob));
+    }, blob, await decode(blob), symbols);
   }
 
   byId("from-chart").addEventListener("click", () => task(() => openChart(getChart())));
@@ -864,6 +920,34 @@ export function initKnitFollow({
     };
   }
 
+  stitchCount.addEventListener("click", () => {
+    countStitches = !countStitches;
+    stitchCount.setAttribute("aria-pressed", String(countStitches));
+    stitchCountTip.hidden = true;
+  });
+
+  function showStitchCount(event) {
+    let count = 0;
+    if (countStitches && !stitchCount.disabled && !draft && event.pointerType !== "touch") {
+      const { row, col } = stitchPoint(event);
+      count = countMatchingStitches(selectedSymbols, row, col);
+    }
+    stitchCountTip.hidden = !count;
+    if (!count) return;
+    stitchCountTip.textContent = numberFormat.format(count);
+    const { clientX: x, clientY: y } = event;
+    const { clientWidth: width, clientHeight: height } = document.documentElement;
+    const tipWidth = stitchCountTip.offsetWidth;
+    const tipHeight = stitchCountTip.offsetHeight;
+    stitchCountTip.style.left = `${x + 12 + tipWidth > width ? Math.max(0, x - tipWidth - 8) : x + 12}px`;
+    stitchCountTip.style.top = `${y + 16 + tipHeight > height ? Math.max(0, y - tipHeight - 8) : y + 16}px`;
+  }
+
+  paper.addEventListener("pointerenter", showStitchCount);
+  paper.addEventListener("pointermove", showStitchCount);
+  paper.addEventListener("pointerleave", () => { stitchCountTip.hidden = true; });
+  view.addEventListener("scroll", () => { stitchCountTip.hidden = true; });
+
   paper.addEventListener("pointerdown", (event) => {
     if (!paper.hasAttribute("data-stitching") || busy || stitchDrag || event.button !== 0) return;
     const { row, col } = stitchPoint(event);
@@ -966,5 +1050,19 @@ export function initKnitFollow({
       fullscreen.focus();
     }
   });
+  async function initialize() {
+    const [saved, preferences, stitchColors] = await Promise.all([indexKey, preferencesKey, stitchPreferencesKey]
+      .map((key) => Promise.resolve().then(() => storage.read(key)).catch(() => null)));
+    marks.restore(preferences);
+    if (stitchColors?.selected && Array.isArray(stitchColors.colors)) {
+      stitchPreferences = stitchColors;
+      renderStitchPalette();
+    }
+    sessions = Array.isArray(saved?.sessions) ? saved.sessions.filter((session) => !session.temporary) : [];
+    renderHomeProjects();
+    return saved;
+  }
+
+  const initialized = initialize();
   refreshPage();
 }

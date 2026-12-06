@@ -7,11 +7,11 @@
   <meta name="description" content="Создавайте схемы вязания спицами и вяжите по ним, отмечая ряды и петли.">
   <title>Петля — схемы вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=19">
-  <link rel="stylesheet" href="knit-follow.css?v=10">
+  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="knit-follow.css?v=11">
   <script defer src="model.js?v=15"></script>
-  <script defer src="drawing.js?v=21"></script>
-  <script defer src="editor.js?v=29"></script>
+  <script defer src="drawing.js?v=22"></script>
+  <script defer src="editor.js?v=30"></script>
 </head>
 <body>
   <main class="home-page" id="home-page" aria-labelledby="home-title">
@@ -21,16 +21,32 @@
         <h1 id="home-title" tabindex="-1">Петля</h1>
       </div>
       <nav class="home-sections" aria-label="Разделы приложения">
-        <a class="section-card" href="#editor">
-          <span class="section-card-icon" data-icon="chart-grid"></span>
-          <strong>Редактор</strong>
-          <span>Создавать и редактировать схемы</span>
-        </a>
-        <a class="section-card knitting-card" href="#knitting">
-          <span class="section-card-icon" data-icon="knitting-needles"></span>
-          <strong>Вязание</strong>
-          <span>Вязать по схеме и отмечать петли</span>
-        </a>
+        <div class="home-section">
+          <a class="section-card" href="#editor">
+            <span class="section-card-icon" data-icon="chart-grid"></span>
+            <strong>Редактор</strong>
+            <span>Создавать и редактировать схемы</span>
+          </a>
+          <section class="saved-projects home-projects" aria-labelledby="home-editor-title">
+            <h2 id="home-editor-title">Схемы в работе</h2>
+            <p class="dialog-note" id="home-editor-empty" hidden>Схем в работе пока нет.</p>
+            <ul id="home-editor-projects"></ul>
+            <p class="form-error" id="home-editor-error" role="status"></p>
+          </section>
+        </div>
+        <div class="home-section">
+          <a class="section-card knitting-card" href="#knitting">
+            <span class="section-card-icon" data-icon="knitting-needles"></span>
+            <strong>Вязание</strong>
+            <span>Вязать по схеме и отмечать петли</span>
+          </a>
+          <section class="saved-projects home-projects" aria-labelledby="home-follow-title">
+            <h2 id="home-follow-title">Сохранённые схемы</h2>
+            <p class="dialog-note" id="home-follow-empty" hidden>Сохранённых схем пока нет.</p>
+            <ul id="home-follow-projects"></ul>
+            <p class="form-error" id="home-follow-error" role="status"></p>
+          </section>
+        </div>
       </nav>
     </div>
   </main>
@@ -39,11 +55,11 @@
     <div class="editor-workbench">
       <section class="document-bar" aria-label="Текущая схема">
         <div class="document-name">
-          <button id="rename" class="icon-button rename chart-title-icon" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
+          <button id="rename" class="icon-button rename chart-title-icon" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="chart-grid"></span></button>
           <h1><input id="project-name" aria-label="Название схемы" maxlength="80" value="Ажурные ромбы" spellcheck="false"></h1>
         </div>
         <div class="document-feature-actions">
-          <a class="icon-button" href="./" aria-label="На главную" title="На главную"><span data-icon="home"></span></a>
+          <a class="icon-button" href="#" aria-label="На главную" title="На главную"><span data-icon="home"></span></a>
           <a id="open-knit-follow" class="button secondary" href="#knitting"><span data-icon="knitting-needles"></span>Вязание</a>
           <button id="open-editor-projects" class="button secondary" type="button" aria-haspopup="dialog" aria-controls="editor-open-dialog"><span data-icon="folder"></span>Схемы в работе</button>
           <button id="help" class="icon-button help-button" type="button" title="Как пользоваться редактором" aria-label="Как пользоваться редактором"><span data-icon="help"></span></button>
@@ -209,7 +225,7 @@
     <header class="follow-head">
       <div class="follow-heading">
         <div class="follow-chart-heading">
-          <a class="chart-title-icon" href="./" aria-label="На главную" title="На главную" data-icon="knitting-needles"></a>
+          <a class="chart-title-icon" href="#" aria-label="На главную" title="На главную" data-icon="knitting-needles"></a>
           <h1 id="follow-title" tabindex="-1">Вязание</h1>
         </div>
         <div class="follow-progress" id="follow-progress" hidden>
@@ -225,6 +241,7 @@
             <button class="icon-button" type="button" id="follow-overview" aria-pressed="true" aria-label="Вся схема" title="Вся схема"><span data-icon="chart-grid"></span></button>
             <button class="icon-button" type="button" id="follow-focus" aria-pressed="false" aria-label="Только текущий ряд" title="Только текущий ряд"><span data-icon="chart-row"></span></button>
           </div>
+          <button class="icon-button follow-stitch-count" id="follow-stitch-count" type="button" aria-pressed="false" aria-label="Подсчет одинаковых петель" title="Подсчет одинаковых петель" hidden><span data-icon="knit-loop-count"></span></button>
         </div>
         <div class="follow-page-actions">
           <button class="icon-button" type="button" id="follow-awake" aria-pressed="false" title="Не гасить экран" aria-label="Не гасить экран" hidden><span data-icon="screen"></span></button>
@@ -273,6 +290,7 @@
           </div>
         </div>
       </div>
+      <div class="follow-stitch-count-tip" id="follow-stitch-count-tip" aria-hidden="true" hidden></div>
       <footer class="follow-footer" id="follow-footer" hidden>
         <div class="follow-row-actions" id="follow-row-actions">
           <div class="follow-row-steps" role="group" aria-label="Прогресс вязания">

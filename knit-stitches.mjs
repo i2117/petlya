@@ -12,6 +12,24 @@ export function chartStitchGrid(chart, emptyCellSymbol) {
   return { cols: chart.cols, emptyStitches };
 }
 
+export function chartStitchSymbols(chart, emptyCellSymbol) {
+  return chart.cells.map((row) => row.map(({ symbol, flipX, flipY }) => {
+    if (symbol === emptyCellSymbol) return null;
+    return `${symbol}:${flipX ? 1 : 0}${flipY ? 1 : 0}`;
+  }));
+}
+
+export function countMatchingStitches(symbols, row, col) {
+  const cells = symbols[row];
+  const symbol = cells?.[col];
+  if (symbol == null) return 0;
+  let start = col;
+  let end = col;
+  while (start > 0 && cells[start - 1] === symbol) start--;
+  while (end + 1 < cells.length && cells[end + 1] === symbol) end++;
+  return end - start + 1;
+}
+
 export function rowIsDone(session, row) {
   return (session.direction === "down" ? row : session.rows - 1 - row) < session.done;
 }

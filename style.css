@@ -33,6 +33,7 @@ h1, h2, p { margin: 0; }
 .home-brand { display: flex; align-items: center; justify-content: center; gap: 15px; margin-bottom: clamp(28px, 6vh, 48px); }
 .home-brand h1 { font-size: clamp(2.5rem, 7vw, 3.5rem); letter-spacing: -.06em; line-height: 1; }
 .home-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.home-section { display: grid; grid-template-rows: auto auto; grid-template-rows: subgrid; grid-row: span 2; row-gap: 10px; }
 .section-card {
   display: grid; justify-items: start; align-content: start; padding: clamp(20px, 4vw, 32px);
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
@@ -248,6 +249,10 @@ dialog::backdrop { background: #1d132b72; backdrop-filter: blur(2px); }
 .saved-projects .dialog-note { margin-top: 0; }
 .saved-projects ul { display: grid; gap: 3px; list-style: none; margin: 0; padding: 0; }
 .saved-projects li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; }
+.home-projects { align-self: start; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.home-projects h2 { margin: 0 4px 6px; font-size: .875rem; color: var(--muted); }
+.home-projects li { grid-template-columns: minmax(0, 1fr); }
+.home-projects .dialog-note { padding-inline: 4px; }
 .saved-project-open { min-width: 0; justify-content: space-between; text-align: start; }
 .saved-project-open[aria-current="true"] { background: var(--accent-soft); color: var(--accent-dark); }
 .saved-project-name { overflow: hidden; text-overflow: ellipsis; }
