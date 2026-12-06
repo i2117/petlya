@@ -20,7 +20,7 @@
   const hints = {
     brush: "Проведите по ряду или столбцу и отпустите кнопку.",
     erase: "Проведите ластиком по ряду или столбцу и отпустите кнопку.",
-    select: "Проведите по клеткам или по номерам рядов и петель.",
+    select: "Проведите по клеткам или нажмите Shift и стрелку, чтобы выделить до края.",
     repeat: "Проведите от одного угла раппорта до другого.",
     pan: "Перетащите схему, чтобы увидеть другие клетки.",
     sample: "Нажмите на клетку, чтобы добавить её цвет в палитру.",
@@ -75,6 +75,7 @@
   let keyboard = false;
   let selection = null;
   let selectionStart = null;
+  let edgeSelectionAnchor = null;
   let selectedAxis = null;
   let block = null;
   let mirrorX = false;
@@ -720,6 +721,7 @@
     strokeFeedback = null;
     selection = null;
     selectionStart = null;
+    edgeSelectionAnchor = null;
     selectedAxis = null;
     hover = null;
   }
@@ -737,6 +739,7 @@
     mode = next;
     strokeFeedback = null;
     selectionStart = null;
+    edgeSelectionAnchor = null;
     if (next !== "select") {
       selection = null;
       selectedAxis = null;
@@ -1053,6 +1056,7 @@
     if (!number && !point && !panning) return;
     event.preventDefault();
     keyboard = false;
+    edgeSelectionAnchor = null;
     rememberPointer(event);
     canvas.focus({ preventScroll: true });
     strokeFeedback = null;
@@ -1173,6 +1177,7 @@
   }
 
   function useKeyboardTool() {
+    edgeSelectionAnchor = null;
     if (mode === "select" || mode === "repeat") {
       selectedAxis = null;
       if (selectionStart) {
@@ -1195,6 +1200,32 @@
   }
 
   const directions = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  function moveCursor([row, col], extend) {
+    const axis = selectedAxis?.axis;
+    if (extend && mode === "select" && !axis) {
+      edgeSelectionAnchor ??= selectionStart ?? cursor;
+      selectionStart = null;
+      cursor = {
+        row: row ? (row < 0 ? 0 : chart.rows - 1) : cursor.row,
+        col: col ? (col < 0 ? 0 : chart.cols - 1) : cursor.col,
+      };
+      selection = M.bounds(edgeSelectionAnchor, cursor);
+      updateTools();
+      return;
+    }
+
+    edgeSelectionAnchor = null;
+    cursor = {
+      row: Math.max(0, Math.min(chart.rows - 1, cursor.row + row)),
+      col: Math.max(0, Math.min(chart.cols - 1, cursor.col + col)),
+    };
+    if (extend && axis && (axis === "row" ? row : col)) {
+      selectAxis(axis, selectedAxis.anchor, cursor[axis]);
+      updateTools();
+    }
+    if (selectionStart && mode === "select") selection = M.bounds(selectionStart, cursor);
+  }
+
   canvas.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || gesture) return;
     const direction = directions[event.key];
@@ -1204,16 +1235,7 @@
     pointer = null;
     hover = null;
     if (direction) {
-      cursor = {
-        row: Math.max(0, Math.min(chart.rows - 1, cursor.row + direction[0])),
-        col: Math.max(0, Math.min(chart.cols - 1, cursor.col + direction[1])),
-      };
-      const axis = selectedAxis?.axis;
-      if (event.shiftKey && axis && direction[axis === "row" ? 0 : 1]) {
-        selectAxis(axis, selectedAxis.anchor, cursor[axis]);
-        updateTools();
-      }
-      if (selectionStart && mode === "select") selection = M.bounds(selectionStart, cursor);
+      moveCursor(direction, event.shiftKey);
       scrollToCursor();
       requestPaint();
     } else {
@@ -1883,7 +1905,7 @@
   renderColors();
   syncDocument();
   if (migrateChart || saved.initialize) save();
-  import("./knit-follow.mjs?v=6").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=7").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,

@@ -57,14 +57,78 @@ export function exportMarkedPng(image, strokes) {
   }, "image/png"));
 }
 
-export function initKnitMarks({ paper, onHistory, onPreferences }) {
-  const canvas = byId("mark-layer");
-  const toggle = byId("marks");
-  const palette = byId("palette-dialog");
+export function initKnitPalette() {
+  const dialog = byId("palette-dialog");
   const colorInput = byId("color");
   const transparencyInput = byId("transparency");
-  const thickness = byId("mark-width");
   const savedColors = byId("palette-colors");
+  let saveColor;
+
+  function showSwatch(element, { color, transparency }) {
+    element.style.backgroundColor = color;
+    element.style.opacity = String(1 - transparency / 100);
+  }
+
+  function colorName({ color, transparency }) {
+    return `${color.toUpperCase()}, прозрачность ${transparency}%`;
+  }
+
+  function sameColor(a, b) {
+    return a.color === b.color && a.transparency === b.transparency;
+  }
+
+  function updateTransparency() {
+    byId("transparency-value").textContent = `${transparencyInput.value}%`;
+  }
+
+  transparencyInput.addEventListener("input", updateTransparency);
+  byId("color-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveColor({ color: colorInput.value, transparency: transparencyInput.valueAsNumber });
+  });
+
+  return {
+    updateButton(button, swatch, title, entry) {
+      showSwatch(swatch, entry);
+      button.title = `${title} · ${colorName(entry)}`;
+    },
+    open(title, { selected, colors }, onSelect) {
+      saveColor = (entry) => {
+        const nextColors = colors.some((color) => sameColor(color, entry)) ? colors : [...colors, entry];
+        onSelect({ selected: entry, colors: nextColors });
+        dialog.close();
+      };
+      byId("palette-title").textContent = title;
+      colorInput.value = selected.color;
+      transparencyInput.value = selected.transparency;
+      updateTransparency();
+      savedColors.replaceChildren(...colors.map((entry) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "icon-button";
+        button.title = colorName(entry);
+        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-pressed", String(sameColor(entry, selected)));
+        const swatch = document.createElement("span");
+        swatch.className = "follow-swatch";
+        const fill = document.createElement("span");
+        showSwatch(fill, entry);
+        swatch.append(fill);
+        button.append(swatch);
+        button.addEventListener("click", () => saveColor(entry));
+        return button;
+      }));
+      dialog.showModal();
+    },
+  };
+}
+
+export function initKnitMarks({ paper, palette, onHistory, onPreferences }) {
+  const canvas = byId("mark-layer");
+  const toggle = byId("marks");
+  const paletteButton = byId("palette");
+  const paletteTitle = "Палитра пометок";
+  const thickness = byId("mark-width");
   const undo = byId("mark-undo");
   const redo = byId("mark-redo");
   let preferences = { selected: defaultColor, colors: [defaultColor], thickness: defaultThickness };
@@ -215,56 +279,17 @@ export function initKnitMarks({ paper, onHistory, onPreferences }) {
     });
   }
 
-  function showSwatch(element, { color, transparency }) {
-    element.style.backgroundColor = color;
-    element.style.opacity = String(1 - transparency / 100);
-  }
-
-  function colorName({ color, transparency }) {
-    return `${color.toUpperCase()}, прозрачность ${transparency}%`;
-  }
-
   function renderPreferences() {
-    const { selected } = preferences;
-    showSwatch(byId("swatch-color"), selected);
-    byId("palette").title = `Палитра пометок · ${colorName(selected)}`;
+    palette.updateButton(paletteButton, byId("swatch-color"), paletteTitle, preferences.selected);
     thickness.value = preferences.thickness;
     updateWidthLabel();
   }
 
-  function selectColor(selected) {
-    preferences = { ...preferences, selected };
+  function selectColor(value) {
+    preferences = { ...preferences, ...value };
     renderPreferences();
     onPreferences(preferences);
     if (tool === "eraser") setTool("pen");
-    palette.close();
-  }
-
-  function sameColor(a, b) {
-    return a.color === b.color && a.transparency === b.transparency;
-  }
-
-  function renderPalette() {
-    savedColors.replaceChildren(...preferences.colors.map((entry) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "icon-button";
-      button.title = colorName(entry);
-      button.setAttribute("aria-label", button.title);
-      button.setAttribute("aria-pressed", String(sameColor(entry, preferences.selected)));
-      const swatch = document.createElement("span");
-      swatch.className = "follow-swatch";
-      const fill = document.createElement("span");
-      showSwatch(fill, entry);
-      swatch.append(fill);
-      button.append(swatch);
-      button.addEventListener("click", () => selectColor(entry));
-      return button;
-    }));
-  }
-
-  function updateTransparency() {
-    byId("transparency-value").textContent = `${transparencyInput.value}%`;
   }
 
   toggle.addEventListener("click", () => {
@@ -281,22 +306,7 @@ export function initKnitMarks({ paper, onHistory, onPreferences }) {
   });
   thickness.addEventListener("change", () => onPreferences(preferences));
 
-  byId("palette").addEventListener("click", () => {
-    renderPalette();
-    colorInput.value = preferences.selected.color;
-    transparencyInput.value = preferences.selected.transparency;
-    updateTransparency();
-    palette.showModal();
-  });
-  transparencyInput.addEventListener("input", updateTransparency);
-  byId("color-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const entry = { color: colorInput.value, transparency: transparencyInput.valueAsNumber };
-    if (!preferences.colors.some((color) => sameColor(color, entry))) {
-      preferences = { ...preferences, colors: [...preferences.colors, entry] };
-    }
-    selectColor(entry);
-  });
+  paletteButton.addEventListener("click", () => palette.open(paletteTitle, preferences, selectColor));
 
   renderPreferences();
   return {

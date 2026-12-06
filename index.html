@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="style.css?v=17">
   <link rel="stylesheet" href="knit-follow.css?v=8">
   <script defer src="model.js?v=15"></script>
-  <script defer src="drawing.js?v=18"></script>
-  <script defer src="editor.js?v=25"></script>
+  <script defer src="drawing.js?v=19"></script>
+  <script defer src="editor.js?v=26"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -141,7 +141,7 @@
         <div class="board-scroll" id="board-scroll">
           <div class="board-stage">
             <div class="chart-paper">
-              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
+              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. В режиме выделения Shift и стрелка выделяют до края схемы. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
             </div>
           </div>
         </div>
@@ -270,7 +270,10 @@
           </div>
           <button type="button" class="button secondary follow-go" id="follow-set-progress" aria-haspopup="dialog" aria-label="Перейти к…" title="Перейти к…"><span data-icon="go-to"></span><span class="follow-go-label">Перейти к…</span></button>
           <button type="button" class="icon-button follow-framed" id="follow-center" aria-label="К текущему ряду" title="К текущему ряду"><span data-icon="current-row"></span></button>
-          <button type="button" class="icon-button follow-framed" id="follow-stitches" aria-pressed="false" aria-label="Отмечать провязанные петли" title="Отмечать провязанные петли"><span data-icon="check-circle"></span></button>
+          <div class="follow-mark-actions" role="group" aria-label="Провязанные петли">
+            <button type="button" class="icon-button follow-framed" id="follow-stitches" aria-controls="follow-stitch-tools" aria-pressed="false" aria-label="Отмечать провязанные петли" title="Отмечать провязанные петли"><span data-icon="knit-loop"></span></button>
+            <button type="button" class="icon-button follow-framed" id="follow-stitch-palette" aria-haspopup="dialog" aria-label="Палитра отметок петель" title="Палитра отметок петель"><span class="follow-swatch"><span id="follow-stitch-swatch-color"></span></span></button>
+          </div>
           <div class="follow-mark-actions" role="group" aria-label="Пометки">
             <button type="button" class="icon-button follow-framed" id="follow-marks" aria-controls="follow-mark-tools" aria-pressed="false" aria-label="Пометки" title="Пометки"><span data-icon="pencil"></span></button>
             <button type="button" class="icon-button follow-framed" id="follow-palette" aria-haspopup="dialog" aria-label="Палитра пометок" title="Палитра пометок"><span class="follow-swatch"><span id="follow-swatch-color"></span></span></button>
@@ -284,6 +287,10 @@
             <button class="icon-button" id="follow-zoom-in" type="button" aria-label="Увеличить масштаб" title="Увеличить масштаб"><span data-icon="plus"></span></button>
           </div>
           <button class="icon-button follow-framed" id="follow-fullscreen" type="button" aria-pressed="false" aria-label="Полноэкранный режим" title="Полноэкранный режим"><span data-icon="fullscreen"></span></button>
+        </div>
+        <div class="follow-mark-tools" id="follow-stitch-tools" role="group" aria-label="История отметок петель" hidden>
+          <button type="button" class="icon-button" id="follow-stitch-undo" aria-label="Отменить отметку петель" title="Отменить отметку петель" disabled><span data-icon="undo"></span></button>
+          <button type="button" class="icon-button" id="follow-stitch-redo" aria-label="Вернуть отметку петель" title="Вернуть отметку петель" disabled><span data-icon="redo"></span></button>
         </div>
         <div class="follow-mark-tools" id="follow-mark-tools" role="group" aria-label="Инструменты пометок" hidden>
           <button type="button" class="icon-button" id="follow-pen" aria-pressed="true" aria-label="Перо" title="Перо"><span data-icon="pencil"></span></button>
@@ -490,7 +497,7 @@
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
       <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
       <li>Нажмите на номер, чтобы выделить весь ряд или столбец. Проведите по номерам или нажмите первый и последний с зажатым Shift при втором клике, чтобы выделить диапазон. ⌘ на Mac или Ctrl на других системах добавляет или снимает отдельные ряды или столбцы при клике.</li>
-      <li>Чтобы выделить прямоугольник, проведите по сетке инструментом «Выделение». Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки укажите левую верхнюю клетку.</li>
+      <li>В режиме «Выделение» проведите по сетке или поставьте курсор в нужную клетку и нажмите Shift + стрелку, чтобы выделить до края схемы. Для прямоугольника нажмите Shift со стрелками по двум осям. Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки укажите левую верхнюю клетку.</li>
       <li>Выделите ряды или столбцы по номерам, чтобы вставить рядом пустой ряд или столбец. Кнопка с корзиной удаляет выделенные столбцы. Ластик очищает клетки, не меняя размер схемы.</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Если браузер поддерживает диалог сохранения, можно выбрать папку и имя файла. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>

@@ -1,13 +1,17 @@
-import { exportMarkedPng, initKnitMarks } from "./knit-marks.mjs?v=2";
+import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=3";
 import { recognizeGrid } from "./knit-grid.mjs?v=2";
 import {
-  chartStitchGrid, editStitchRange, paintStitchRow, resizeStitchEdits, setRowsDone, stitchIsDone, stitchStats,
-} from "./knit-stitches.mjs?v=1";
+  chartStitchGrid, editStitchRange, paintStitchRow, resizeStitchEdits, resizeStitchHistory,
+  setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
+} from "./knit-stitches.mjs?v=2";
 
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
 const marksKey = (id) => `petlya.follow.marks.v1.${id}`;
 const preferencesKey = "petlya.follow.mark-preferences.v1";
+const stitchPreferencesKey = "petlya.follow.stitch-preferences.v1";
+const stitchPaletteTitle = "Палитра отметок петель";
+const defaultStitchColor = { color: "#7144ce", transparency: 56 };
 const knitHash = "#knitting";
 const maxFileSize = 25 * 1024 * 1024;
 const minSpan = .004;
@@ -76,6 +80,10 @@ export function initKnitFollow({
   const progressInput = byId("progress-input");
   const statistics = byId("statistics-dialog");
   const stitchTool = byId("stitches");
+  const stitchTools = byId("stitch-tools");
+  const stitchPalette = byId("stitch-palette");
+  const stitchUndo = byId("stitch-undo");
+  const stitchRedo = byId("stitch-redo");
   const stitchLayer = byId("stitch-layer");
   const stitchContext = stitchLayer.getContext("2d");
   const fullscreen = byId("fullscreen");
@@ -96,6 +104,7 @@ export function initKnitFollow({
   let pick = null;
   let cornerDrag = null;
   let stitchDrag = null;
+  let stitchPreferences = { selected: defaultStitchColor, colors: [defaultStitchColor] };
   let lock = null;
   let requestingLock = false;
   let editorScroll = 0;
@@ -123,8 +132,9 @@ export function initKnitFollow({
     }), "Не удалось сохранить прогресс в браузере. Текущий сеанс остаётся открыт.");
   }
 
+  const palette = initKnitPalette();
   const marks = initKnitMarks({
-    paper,
+    paper, palette,
     onHistory(id, history) {
       sessionMarkHistory.set(id, history);
       if (!selected.temporary) enqueue(() => storage.update(indexKey, (previous) => {
@@ -144,8 +154,21 @@ export function initKnitFollow({
     Object.assign(stitchLayer.style, {
       left: `${left * 100}%`, top: `${top * 100}%`, width: `${(right - left) * 100}%`, height: `${(bottom - top) * 100}%`,
     });
-    stitchContext.fillStyle = "#7144ce70";
+    const { color, transparency } = stitchPreferences.selected;
+    stitchContext.fillStyle = color;
+    stitchContext.globalAlpha = 1 - transparency / 100;
     for (let row = 0; row < rows; row++) paintStitchRow(stitchContext, data, row, stitchDrag);
+  }
+
+  function renderStitchPalette() {
+    palette.updateButton(stitchPalette, byId("stitch-swatch-color"), stitchPaletteTitle, stitchPreferences.selected);
+  }
+
+  function syncStitchHistory() {
+    const history = selected?.stitchHistory;
+    const disabled = busy || Boolean(draft || stitchDrag);
+    stitchUndo.disabled = disabled || !history?.applied;
+    stitchRedo.disabled = disabled || !history || history.applied >= history.entries.length;
   }
 
   function cancelStitchDrag() {
@@ -154,6 +177,7 @@ export function initKnitFollow({
     stitchDrag = null;
     paintStitchRow(stitchContext, selected, row);
     if (paper.hasPointerCapture(pointer)) paper.releasePointerCapture(pointer);
+    syncStitchHistory();
   }
 
   function setStitchTool(active) {
@@ -161,6 +185,7 @@ export function initKnitFollow({
     if (active) marks.setTool(null);
     paper.toggleAttribute("data-stitching", active);
     stitchTool.setAttribute("aria-pressed", String(active));
+    stitchTools.hidden = !active;
   }
 
   function renderProjects() {
@@ -283,7 +308,8 @@ export function initKnitFollow({
     byId("open-options").disabled = busy;
     closeChooser.disabled = busy;
     byId("save").disabled = busy || exporting || !selected || Boolean(draft);
-    stitchTool.disabled = byId("statistics").disabled = busy;
+    stitchPalette.disabled = stitchTool.disabled = byId("statistics").disabled = busy;
+    syncStitchHistory();
   }
 
   function render() {
@@ -581,11 +607,16 @@ export function initKnitFollow({
     if (loaded) return;
     loaded = true;
     await task(async () => {
-      const [saved, preferences] = await Promise.all([
+      const [saved, preferences, stitchColors] = await Promise.all([
         Promise.resolve().then(() => storage.read(indexKey)).catch(() => null),
         Promise.resolve().then(() => storage.read(preferencesKey)).catch(() => null),
+        Promise.resolve().then(() => storage.read(stitchPreferencesKey)).catch(() => null),
       ]);
       marks.restore(preferences);
+      if (stitchColors?.selected && Array.isArray(stitchColors.colors)) {
+        stitchPreferences = stitchColors;
+        renderStitchPalette();
+      }
       sessions = Array.isArray(saved?.sessions) ? saved.sessions.filter((session) => !session.temporary) : [];
       const last = saved?.active === null ? null : sessions.find(({ id }) => id === saved?.active) ?? sessions.at(-1);
       if (last) await loadSession(last);
@@ -782,6 +813,7 @@ export function initKnitFollow({
       data.done = Math.min(data.done, data.rows);
       if (id) {
         data.stitchEdits = resizeStitchEdits(data.stitchEdits, data.rows, data.cols);
+        data.stitchHistory = resizeStitchHistory(data.stitchHistory, data.rows, data.cols);
         draft = null;
         zoom = 1;
         marks.setProject({ id, ...data }, sessionMarkHistory.get(id));
@@ -803,6 +835,26 @@ export function initKnitFollow({
   stitchTool.addEventListener("click", () => {
     if (requireStitchGrid()) setStitchTool(!paper.hasAttribute("data-stitching"));
   });
+  renderStitchPalette();
+  stitchPalette.addEventListener("click", () => {
+    palette.open(stitchPaletteTitle, stitchPreferences, (value) => {
+      stitchPreferences = value;
+      renderStitchPalette();
+      paintStitches(draft ? null : selected);
+      enqueue(() => storage.write(stitchPreferencesKey, value), "Не удалось сохранить палитру отметок петель в браузере.");
+    });
+  });
+  function moveStitchHistory(delta) {
+    if (!selected || draft || busy || stitchDrag) return;
+    const changes = stepStitchHistory(selected, delta);
+    if (!changes) return;
+    const focused = document.activeElement;
+    update(changes);
+    if (focused === stitchUndo && stitchUndo.disabled) stitchRedo.focus({ preventScroll: true });
+    if (focused === stitchRedo && stitchRedo.disabled) stitchUndo.focus({ preventScroll: true });
+  }
+  stitchUndo.addEventListener("click", () => moveStitchHistory(-1));
+  stitchRedo.addEventListener("click", () => moveStitchHistory(1));
   byId("marks").addEventListener("click", () => setStitchTool(false));
   byId("statistics").addEventListener("click", () => {
     if (!requireStitchGrid()) return;
@@ -831,6 +883,7 @@ export function initKnitFollow({
     view.focus({ preventScroll: true });
     event.preventDefault();
     paintStitchRow(stitchContext, selected, row, stitchDrag);
+    syncStitchHistory();
   });
   paper.addEventListener("pointermove", (event) => {
     if (stitchDrag?.pointer !== event.pointerId) return;
@@ -842,9 +895,9 @@ export function initKnitFollow({
   paper.addEventListener("pointerup", (event) => {
     if (stitchDrag?.pointer !== event.pointerId) return;
     stitchDrag.end = clamp(stitchPoint(event).col, 0, selected.cols - 1);
-    const stitchEdits = editStitchRange(selected, stitchDrag);
+    const changes = editStitchRange(selected, stitchDrag);
     cancelStitchDrag();
-    if (stitchEdits) update({ stitchEdits });
+    if (changes) update(changes);
   });
   for (const type of ["pointercancel", "lostpointercapture"]) {
     paper.addEventListener(type, (event) => {

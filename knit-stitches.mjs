@@ -1,3 +1,5 @@
+const maxStitchHistory = 100;
+
 export function chartStitchGrid(chart, emptyCellSymbol) {
   const emptyStitches = {};
   for (const [row, cells] of chart.cells.entries()) {
@@ -24,18 +26,46 @@ export function editStitchRange(session, { row, start, end, mark }) {
   const empty = new Set(session.emptyStitches?.[row]);
   const current = session.stitchEdits?.[row] ?? {};
   const edits = { ...current };
-  let changed = false;
+  const cells = [];
   for (let col = Math.min(start, end); col <= Math.max(start, end); col++) {
     if (empty.has(col) || (current[col] ?? defaultMark) === mark) continue;
-    if (mark === defaultMark) delete edits[col];
-    else edits[col] = mark;
-    changed = true;
+    const after = mark === defaultMark ? null : mark;
+    if (after === null) delete edits[col];
+    else edits[col] = after;
+    cells.push({ col, before: current[col] ?? null, after });
   }
-  if (!changed) return null;
-  const stitchEdits = { ...session.stitchEdits };
+  if (!cells.length) return null;
+  const history = session.stitchHistory;
+  const entries = [...(history?.entries.slice(0, history.applied) ?? []), { row, cells }].slice(-maxStitchHistory);
+  return {
+    stitchEdits: replaceRowEdits(session.stitchEdits, row, edits),
+    stitchHistory: { entries, applied: entries.length },
+  };
+}
+
+function replaceRowEdits(previous, row, edits) {
+  const stitchEdits = { ...previous };
   if (Object.keys(edits).length) stitchEdits[row] = edits;
   else delete stitchEdits[row];
   return stitchEdits;
+}
+
+export function stepStitchHistory(session, delta) {
+  if (!session.stitchHistory) return null;
+  const { entries, applied } = session.stitchHistory;
+  const entry = entries[delta < 0 ? applied - 1 : applied];
+  if (!entry) return null;
+  const { row, cells } = entry;
+  const edits = { ...session.stitchEdits?.[row] };
+  for (const { col, before, after } of cells) {
+    const mark = delta < 0 ? before : after;
+    if (mark === null) delete edits[col];
+    else edits[col] = mark;
+  }
+  return {
+    stitchEdits: replaceRowEdits(session.stitchEdits, row, edits),
+    stitchHistory: { entries, applied: applied + delta },
+  };
 }
 
 export function setRowsDone(session, done) {
@@ -60,6 +90,20 @@ export function resizeStitchEdits(stitchEdits, rows, cols) {
     if (visible.length) resized[row] = Object.fromEntries(visible);
   }
   return resized;
+}
+
+export function resizeStitchHistory(history, rows, cols) {
+  if (!history) return;
+  const entries = [];
+  let applied = 0;
+  for (const [index, { row, cells }] of history.entries.entries()) {
+    if (row >= rows) continue;
+    const visible = cells.filter(({ col }) => col < cols);
+    if (!visible.length) continue;
+    entries.push({ row, cells: visible });
+    if (index < history.applied) applied++;
+  }
+  return { entries, applied };
 }
 
 function forEachMarkedRun(session, row, visit, pending) {
