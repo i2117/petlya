@@ -1,4 +1,4 @@
-import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=3";
+import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=4";
 import { recognizeGrid } from "./knit-grid.mjs?v=2";
 import {
   chartStitchGrid, editStitchRange, paintStitchRow, resizeStitchEdits, resizeStitchHistory,
@@ -12,7 +12,6 @@ const preferencesKey = "petlya.follow.mark-preferences.v1";
 const stitchPreferencesKey = "petlya.follow.stitch-preferences.v1";
 const stitchPaletteTitle = "Палитра отметок петель";
 const defaultStitchColor = { color: "#7144ce", transparency: 56 };
-const knitHash = "#knitting";
 const maxFileSize = 25 * 1024 * 1024;
 const minSpan = .004;
 const minZoom = .25;
@@ -62,9 +61,6 @@ export function initKnitFollow({
   storage, getChart, serializeChart, loadChart, emptyCellSymbol, exportCanvas, icon, download, savedProjectRow, confirmProjectDeletion,
 }) {
   const page = document.getElementById("knit-follow");
-  const editorHeader = document.getElementById("editor-header");
-  const editorPage = document.getElementById("editor-page");
-  const open = document.getElementById("open-knit-follow");
   const chooser = byId("open-dialog");
   const closeChooser = chooser.querySelector("[data-close]");
   const reader = byId("reader");
@@ -107,7 +103,7 @@ export function initKnitFollow({
   let stitchPreferences = { selected: defaultStitchColor, colors: [defaultStitchColor] };
   let lock = null;
   let requestingLock = false;
-  let editorScroll = 0;
+  let active = false;
 
   function notice(message = "") {
     for (const id of ["notice", "open-notice"]) {
@@ -578,25 +574,14 @@ export function initKnitFollow({
   }
 
   async function refreshPage() {
-    const show = location.hash === knitHash;
-    if (show === !page.hidden) return;
-    if (show) editorScroll = window.scrollY;
-    else {
+    if (active === !page.hidden) return;
+    active = !page.hidden;
+    if (!active) {
       finishCornerDrag(true);
-      chooser.close();
-      progress.close();
-      statistics.close();
-      byId("palette-dialog").close();
       marks.setTool(null);
       setStitchTool(false);
       if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {});
       if (reader.hasAttribute("data-expanded")) exitExpanded();
-    }
-    editorHeader.hidden = editorPage.hidden = show;
-    page.hidden = !show;
-    if (!show) {
-      window.scrollTo(0, editorScroll);
-      open.focus({ preventScroll: true });
       releaseLock();
       return;
     }
@@ -623,9 +608,6 @@ export function initKnitFollow({
     });
   }
 
-  open.disabled = false;
-  open.addEventListener("click", () => { location.hash = knitHash; });
-  byId("close").addEventListener("click", () => { location.hash = ""; });
   window.addEventListener("hashchange", refreshPage);
   image.addEventListener("load", () => {
     sizePaper();

@@ -4,6 +4,32 @@
   const M = ChartModel;
   const D = ChartDrawing;
   const byId = (id) => document.getElementById(id);
+  const editorPage = byId("editor-page");
+  const homePage = byId("home-page");
+  const knitPage = byId("knit-follow");
+  let editorScroll = 0;
+
+  function showPage(event) {
+    const editor = location.hash === "#editor";
+    const knitting = location.hash === "#knitting";
+    if (event) {
+      if (!editorPage.hidden) editorScroll = window.scrollY;
+      for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    }
+    editorPage.hidden = !editor;
+    knitPage.hidden = !knitting;
+    homePage.hidden = editor || knitting;
+    document.title = editor ? "Редактор — Петля" : knitting ? "Вязание — Петля" : "Петля — схемы вязания";
+    if (event) {
+      window.scrollTo(0, editor ? editorScroll : 0);
+      const heading = editor ? editorPage : byId(knitting ? "follow-title" : "home-title");
+      heading.focus({ preventScroll: true });
+    }
+  }
+
+  for (const element of document.querySelectorAll("[data-icon]")) element.innerHTML = D.icon(element.dataset.icon);
+  showPage();
+  window.addEventListener("hashchange", showPage);
   const minZoom = .25;
   const maxZoom = 24;
   const zoomStep = 1.5;
@@ -17,15 +43,6 @@
     [null, "Без заливки"], ["#eae1fa", "Лавандовый"], ["#c7b3ed", "Сиреневый"], ["#7752bd", "Фиолетовый"], ["#36274f", "Чернильный"],
     ["#f1c9d9", "Розовый"], ["#edb19b", "Персиковый"], ["#f5dca1", "Медовый"], ["#c4dfcc", "Шалфейный"], ["#afcfe8", "Голубой"],
   ];
-  const hints = {
-    brush: "Проведите по ряду или столбцу и отпустите кнопку.",
-    erase: "Проведите ластиком по ряду или столбцу и отпустите кнопку.",
-    select: "Shift + стрелка расширяет выделение на клетку, Ctrl + Shift + стрелка — до края.",
-    repeat: "Проведите от одного угла раппорта до другого.",
-    pan: "Перетащите схему, чтобы увидеть другие клетки.",
-    sample: "Нажмите на клетку, чтобы добавить её цвет в палитру.",
-    paste: "Укажите левую верхнюю клетку для вставки.",
-  };
   const canvas = byId("chart");
   const scroller = byId("board-scroll");
   const paper = canvas.parentElement;
@@ -473,7 +490,6 @@
     byId("copy").disabled = !selection;
     byId("fill-selection").hidden = !selecting;
     byId("delete-selection").hidden = !selecting;
-    byId("paste").hidden = !selecting;
     byId("save-block").hidden = !selecting && Boolean(activeBlock);
     byId("mirror-horizontal").hidden = mode !== "paste";
     byId("mirror-vertical").hidden = mode !== "paste";
@@ -485,7 +501,6 @@
       ? (applyColor ? "Заполнить символом и цветом" : "Заполнить символом")
       : (applyColor ? "Заполнить цветом" : "Заполнить"));
     byId("save-block").disabled = !selection && (!block || Boolean(activeBlock));
-    byId("paste").disabled = !block || mode === "paste";
     byId("delete-selection").disabled = !selection;
     byId("mirror-horizontal").disabled = !block;
     byId("mirror-vertical").disabled = !block;
@@ -511,13 +526,6 @@
       byId("insert-after").disabled = atLimit;
     }
     canvas.dataset.mode = mode;
-    const stamp = mode === "brush" && applySymbol && (M.widthOf(definition) > 1 || M.heightOf(definition) > 1);
-    let hint = hints[mode];
-    if (stamp) hint = "Укажите левую верхнюю клетку для обозначения.";
-    if (mode === "paste" && block?.content === "symbols") hint = "Укажите левую верхнюю клетку для вставки символов.";
-    if (mode === "paste" && block?.content === "colors") hint = "Укажите левую верхнюю клетку для вставки цвета.";
-    if (atLimit) hint = isRow ? `Максимум ${M.maxSize} рядов.` : `Максимум ${M.maxSize} столбцов.`;
-    byId("tool-message").textContent = hint;
     updateSymbolCaption();
   }
 
@@ -629,6 +637,7 @@
 
   function draw() {
     frame = 0;
+    if (editorPage.hidden) return;
     if (baseDirty) {
       sizePaper();
       const visible = measureView();
@@ -1108,7 +1117,7 @@
     const point = gesture?.type === "stroke" ? updateStroke(gesture, cell, event) : cell;
     hover = point;
     if (point) {
-      cursor = point;
+      if (gesture || mode !== "select" || !selection) cursor = point;
       if (gesture?.type === "select") selection = M.bounds(selectionStart, point);
     }
     requestPaint();
@@ -1209,7 +1218,12 @@
       row: Math.max(0, Math.min(chart.rows - 1, cursor.row + row * (toEdge ? chart.rows : 1))),
       col: Math.max(0, Math.min(chart.cols - 1, cursor.col + col * (toEdge ? chart.cols : 1))),
     };
-    if (extendCells) {
+    if (toEdge && !extend) {
+      selectedAxis = null;
+      selectionStart = null;
+      selection = M.bounds(cursor, cursor);
+      updateTools();
+    } else if (extendCells) {
       selectionStart = null;
       selection = M.bounds(keyboardSelectionAnchor, cursor);
       updateTools();
@@ -1223,7 +1237,7 @@
   canvas.addEventListener("keydown", (event) => {
     if (event.metaKey || event.altKey || gesture) return;
     const direction = directions[event.key];
-    const toEdge = direction && mode === "select" && event.ctrlKey && event.shiftKey;
+    const toEdge = direction && mode === "select" && event.ctrlKey;
     if (event.ctrlKey && !toEdge) return;
     if (!direction && event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();
@@ -1273,7 +1287,6 @@
     }
   });
 
-  for (const element of document.querySelectorAll("[data-icon]")) element.innerHTML = D.icon(element.dataset.icon);
   for (const button of document.querySelectorAll(".tool")) button.addEventListener("click", () => setMode(button.dataset.mode));
   for (const button of document.querySelectorAll("[data-close]")) button.addEventListener("click", () => byId(button.dataset.close).close());
   byId("symbol-tabs").addEventListener("click", (event) => {
@@ -1499,7 +1512,6 @@
   byId("fill-selection").addEventListener("click", fillSelection);
   byId("save-block").addEventListener("click", saveBlock);
   byId("copy").addEventListener("click", copySelection);
-  byId("paste").addEventListener("click", () => setMode("paste"));
   byId("delete-selection").addEventListener("click", eraseSelection);
   byId("cancel-selection").addEventListener("click", () => setMode("brush"));
   byId("mirror-horizontal").addEventListener("click", () => { mirrorX = !mirrorX; setMode("paste"); });
@@ -1579,41 +1591,6 @@
     setZoom(1);
   });
   byId("help").addEventListener("click", () => byId("help-dialog").showModal());
-  let knitTools;
-  function openKnitTool(button, open) {
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      try {
-        const tools = await (knitTools ??= import("./knit-preview.mjs?v=3")
-          .then(({ setup }) => setup((next) => {
-            replaceChart(next, newProjectId());
-            setZoom(1);
-            notify("Схема открыта. К предыдущей можно вернуться через «Отменить».");
-          }))
-          .catch((error) => {
-            knitTools = undefined;
-            throw error;
-          }));
-        button.disabled = false;
-        if (document.activeElement === document.body) button.focus();
-        if (!document.querySelector("dialog[open]")) open(tools);
-      } catch {
-        notify("Не удалось открыть предпросмотр или коллекцию. Попробуйте ещё раз.");
-      } finally {
-        button.disabled = false;
-        if (document.activeElement === document.body && !document.querySelector("dialog[open]")) button.focus();
-      }
-    });
-  }
-  openKnitTool(byId("open-patterns"), (tools) => tools.openPatterns());
-  openKnitTool(byId("open-knit-preview"), (tools) => {
-    let region = selection;
-    if (selectionAreas().length > 1) {
-      const { cells, definitions } = copySelectedBlock();
-      region = { ...chart, cells, definitions, rows: cells.length, cols: cells[0].length };
-    }
-    tools.openPreview(chart, region);
-  });
   function savedProjectRow({ name, detail, active, openProject, deleteProject }) {
     const row = document.createElement("li");
     const open = document.createElement("button");
@@ -1764,9 +1741,6 @@
   editorChooser.addEventListener("cancel", (event) => {
     if (editorProjectBusy) event.preventDefault();
   });
-  window.addEventListener("hashchange", () => {
-    if (location.hash === "#knitting") editorChooser.close();
-  });
   editorUpload.addEventListener("click", () => byId("import-file").click());
   byId("import-file").addEventListener("change", async (event) => {
     const file = event.target.files[0];
@@ -1901,7 +1875,7 @@
   renderColors();
   syncDocument();
   if (migrateChart || saved.initialize) save();
-  import("./knit-follow.mjs?v=8").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=9").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     serializeChart: M.serializeChart,
@@ -1913,7 +1887,8 @@
     savedProjectRow,
     confirmProjectDeletion,
   })).catch(() => {
-    const button = byId("open-knit-follow");
-    button.title = "Режим вязания не загрузился. Обновите страницу.";
+    const notice = byId("follow-notice");
+    notice.textContent = "Не удалось загрузить Вязание. Обновите страницу.";
+    notice.hidden = false;
   });
 })();

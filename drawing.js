@@ -12,6 +12,7 @@ const ChartDrawing = (() => {
     chevron: '<path d="m6 9 6 6 6-6"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     "insert-line": '<rect x="11" y="4" width="9" height="16" rx="1.5"/><path d="M5 9v6m-3-3h6"/>',
+    home: '<path d="m3 10 9-7 9 7M5 9v11h5v-7h4v7h5V9"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',

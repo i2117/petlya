@@ -26,7 +26,7 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  font-size: clamp(1.125rem, 3vw, 1.65rem);
+  font-size: var(--chart-title-size);
 }
 .follow-chart-heading h1 {
   min-width: 0;
@@ -193,7 +193,7 @@
 .follow-footer .follow-go, .follow-footer .follow-statistics-button { min-height: 36px; }
 .follow-footer .follow-framed { border-color: var(--line); background: var(--panel); }
 .follow-footer .follow-framed:hover:not(:disabled), .follow-footer .follow-framed[aria-pressed="true"] { background: var(--accent-soft); }
-.follow-mark-actions { gap: 3px; }
+.follow-mark-actions { gap: 3px; padding-inline-start: clamp(3px, .6vw, 9px); border-inline-start: 1px solid #cfc6db; }
 .follow-view-actions { margin-inline-start: auto; }
 .follow-zoom .icon-button { width: 32px; height: 34px; }
 .follow-zoom .zoom-level { min-width: 44px; }
@@ -224,7 +224,13 @@
   background: repeating-conic-gradient(#e4e0eb 0 25%, #fff 0 50%) 0 0 / 8px 8px;
 }
 .follow-swatch > span { position: absolute; inset: 0; }
-.follow-palette-colors { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.follow-palette-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.follow-palette-colors { display: flex; flex-wrap: wrap; gap: 4px; }
+.follow-palette-colors[data-removing] button { position: relative; }
+.follow-palette-colors[data-removing] button::after {
+  content: "×"; position: absolute; inset: 0 0 auto auto; width: 14px; height: 14px;
+  border-radius: 50%; color: white; background: #a33153; font: bold 12px/14px sans-serif;
+}
 .follow-color-form { display: grid; gap: 8px; }
 .follow-color-form input[type="range"] { flex: 1; min-width: 55px; }
 .follow-color-form output { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }

@@ -62,7 +62,9 @@ export function initKnitPalette() {
   const colorInput = byId("color");
   const transparencyInput = byId("transparency");
   const savedColors = byId("palette-colors");
-  let saveColor;
+  const removeColors = byId("remove-colors");
+  let selected, colors, onChange;
+  let removing = false;
 
   function showSwatch(element, { color, transparency }) {
     element.style.backgroundColor = color;
@@ -81,10 +83,58 @@ export function initKnitPalette() {
     byId("transparency-value").textContent = `${transparencyInput.value}%`;
   }
 
+  function select(entry) {
+    if (!colors.some((color) => sameColor(color, entry))) colors = [...colors, entry];
+    onChange({ selected: entry, colors });
+    dialog.close();
+  }
+
+  function renderColors() {
+    removeColors.disabled = !colors.length;
+    removeColors.setAttribute("aria-pressed", String(removing));
+    savedColors.toggleAttribute("data-removing", removing);
+    savedColors.replaceChildren(...colors.map((entry, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-button";
+      button.title = removing ? `Удалить цвет ${colorName(entry)}` : colorName(entry);
+      button.setAttribute("aria-label", button.title);
+      if (!removing) button.setAttribute("aria-pressed", String(sameColor(entry, selected)));
+      const swatch = document.createElement("span");
+      swatch.className = "follow-swatch";
+      const fill = document.createElement("span");
+      showSwatch(fill, entry);
+      swatch.append(fill);
+      button.append(swatch);
+      button.addEventListener("click", () => {
+        if (!removing) return select(entry);
+        colors = colors.filter((color) => !sameColor(color, entry));
+        // A tool can keep its current ink even with no saved swatches.
+        if (sameColor(entry, selected) && colors.length) selected = colors[Math.min(index, colors.length - 1)];
+        onChange({ selected, colors }, false);
+        removing = colors.length > 0;
+        showSelected();
+        renderColors();
+        (savedColors.children[Math.min(index, colors.length - 1)] ?? colorInput).focus();
+      });
+      return button;
+    }));
+  }
+
+  function showSelected() {
+    colorInput.value = selected.color;
+    transparencyInput.value = selected.transparency;
+    updateTransparency();
+  }
+
+  removeColors.addEventListener("click", () => {
+    removing = !removing;
+    renderColors();
+  });
   transparencyInput.addEventListener("input", updateTransparency);
   byId("color-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    saveColor({ color: colorInput.value, transparency: transparencyInput.valueAsNumber });
+    select({ color: colorInput.value, transparency: transparencyInput.valueAsNumber });
   });
 
   return {
@@ -92,32 +142,13 @@ export function initKnitPalette() {
       showSwatch(swatch, entry);
       button.title = `${title} · ${colorName(entry)}`;
     },
-    open(title, { selected, colors }, onSelect) {
-      saveColor = (entry) => {
-        const nextColors = colors.some((color) => sameColor(color, entry)) ? colors : [...colors, entry];
-        onSelect({ selected: entry, colors: nextColors });
-        dialog.close();
-      };
+    open(title, preferences, onSelect) {
+      ({ selected, colors } = preferences);
+      onChange = onSelect;
+      removing = false;
       byId("palette-title").textContent = title;
-      colorInput.value = selected.color;
-      transparencyInput.value = selected.transparency;
-      updateTransparency();
-      savedColors.replaceChildren(...colors.map((entry) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "icon-button";
-        button.title = colorName(entry);
-        button.setAttribute("aria-label", button.title);
-        button.setAttribute("aria-pressed", String(sameColor(entry, selected)));
-        const swatch = document.createElement("span");
-        swatch.className = "follow-swatch";
-        const fill = document.createElement("span");
-        showSwatch(fill, entry);
-        swatch.append(fill);
-        button.append(swatch);
-        button.addEventListener("click", () => saveColor(entry));
-        return button;
-      }));
+      showSelected();
+      renderColors();
       dialog.showModal();
     },
   };
@@ -285,11 +316,11 @@ export function initKnitMarks({ paper, palette, onHistory, onPreferences }) {
     updateWidthLabel();
   }
 
-  function selectColor(value) {
+  function selectColor(value, activatePen = true) {
     preferences = { ...preferences, ...value };
     renderPreferences();
     onPreferences(preferences);
-    if (tool === "eraser") setTool("pen");
+    if (activatePen && tool === "eraser") setTool("pen");
   }
 
   toggle.addEventListener("click", () => {

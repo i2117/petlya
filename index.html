@@ -4,51 +4,58 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f3f9">
-  <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
-  <title>Петля — редактор схем вязания</title>
+  <meta name="description" content="Создавайте схемы вязания спицами и вяжите по ним, отмечая ряды и петли.">
+  <title>Петля — схемы вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=18">
-  <link rel="stylesheet" href="knit-follow.css?v=9">
+  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="knit-follow.css?v=10">
   <script defer src="model.js?v=15"></script>
-  <script defer src="drawing.js?v=20"></script>
-  <script defer src="editor.js?v=28"></script>
+  <script defer src="drawing.js?v=21"></script>
+  <script defer src="editor.js?v=29"></script>
 </head>
 <body>
-  <header class="app-header" id="editor-header">
-    <div class="header-inner">
-      <div class="brand">
-        <span class="brand-mark" data-icon="logo"></span>
-        <span class="brand-name">Петля</span>
-        <span class="brand-description">Редактор схем вязания</span>
+  <main class="home-page" id="home-page" aria-labelledby="home-title">
+    <div class="home-content">
+      <div class="home-brand">
+        <img src="favicon.svg" width="64" height="64" alt="">
+        <h1 id="home-title" tabindex="-1">Петля</h1>
       </div>
-      <div class="header-actions">
-        <button class="button quiet" id="new-project" type="button" title="Новая схема"><span data-icon="plus"></span><span class="action-text">Новая схема</span></button>
-        <button class="button secondary" id="open-project" type="button" title="Открыть схему" aria-haspopup="dialog"><span data-icon="folder"></span><span class="action-text">Открыть</span></button>
-        <button class="button primary" id="export-project" type="button"><span data-icon="download"></span>Экспорт</button>
-        <input id="import-file" type="file" accept=".json,application/json" hidden>
-      </div>
+      <nav class="home-sections" aria-label="Разделы приложения">
+        <a class="section-card" href="#editor">
+          <span class="section-card-icon" data-icon="chart-grid"></span>
+          <strong>Редактор</strong>
+          <span>Создавать и редактировать схемы</span>
+        </a>
+        <a class="section-card knitting-card" href="#knitting">
+          <span class="section-card-icon" data-icon="knitting-needles"></span>
+          <strong>Вязание</strong>
+          <span>Вязать по схеме и отмечать петли</span>
+        </a>
+      </nav>
     </div>
-  </header>
+  </main>
 
-  <main class="app" id="editor-page">
-    <section class="document-bar" aria-label="Текущая схема">
-      <div class="document-name">
-        <button id="rename" class="icon-button rename chart-title-icon" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
-        <h1><input id="project-name" aria-label="Название схемы" maxlength="80" value="Ажурные ромбы" spellcheck="false"></h1>
-      </div>
-      <div class="document-feature-actions">
-        <button id="open-knit-follow" class="button primary" type="button" aria-controls="knit-follow" disabled><span data-icon="check-circle"></span>Вязание</button>
-        <button id="open-patterns" class="button secondary" type="button"><span data-icon="list"></span>Коллекция схем</button>
-        <button id="open-editor-projects" class="button secondary" type="button" aria-haspopup="dialog" aria-controls="editor-open-dialog"><span data-icon="folder"></span>Схемы в работе</button>
-        <button id="open-knit-preview" class="button secondary" type="button"><span data-icon="image"></span>Предпросмотр</button>
-      </div>
-      <div class="document-actions">
-        <span class="save-status" id="save-status"><span data-icon="check-circle"></span><span id="save-message">Сохранено на устройстве</span></span>
-        <button id="help" class="icon-button help-button" type="button" title="Как пользоваться редактором" aria-label="Как пользоваться редактором"><span data-icon="help"></span></button>
-      </div>
-    </section>
+  <main class="app" id="editor-page" aria-label="Редактор схем" tabindex="-1" hidden>
+    <div class="editor-workbench">
+      <section class="document-bar" aria-label="Текущая схема">
+        <div class="document-name">
+          <button id="rename" class="icon-button rename chart-title-icon" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
+          <h1><input id="project-name" aria-label="Название схемы" maxlength="80" value="Ажурные ромбы" spellcheck="false"></h1>
+        </div>
+        <div class="document-feature-actions">
+          <a class="icon-button" href="./" aria-label="На главную" title="На главную"><span data-icon="home"></span></a>
+          <a id="open-knit-follow" class="button secondary" href="#knitting"><span data-icon="knitting-needles"></span>Вязание</a>
+          <button id="open-editor-projects" class="button secondary" type="button" aria-haspopup="dialog" aria-controls="editor-open-dialog"><span data-icon="folder"></span>Схемы в работе</button>
+          <button id="help" class="icon-button help-button" type="button" title="Как пользоваться редактором" aria-label="Как пользоваться редактором"><span data-icon="help"></span></button>
+        </div>
+        <div class="header-actions">
+          <button class="button quiet" id="new-project" type="button" title="Новая схема" aria-label="Новая схема"><span data-icon="plus"></span><span class="action-text">Новая схема</span></button>
+          <button class="button secondary" id="open-project" type="button" title="Открыть схему" aria-label="Открыть схему" aria-haspopup="dialog"><span data-icon="folder"></span><span class="action-text">Открыть</span></button>
+          <button class="button primary" id="export-project" type="button"><span data-icon="download"></span>Экспорт</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </div>
+      </section>
 
-    <div class="layout">
       <aside class="panel library" id="library" aria-label="Палитра редактора">
         <section class="panel-section symbol-section">
           <div class="symbol-tabs" role="group" aria-label="Группа обозначений" id="symbol-tabs">
@@ -85,10 +92,28 @@
             <label class="switch-label"><span>Наносить цвет</span><input id="apply-color" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
           </div>
         </section>
+        <section class="panel-section view-section">
+          <div class="section-heading"><h2>Вид схемы</h2></div>
+          <div class="view-tools">
+            <button class="icon-button pin-labels" id="pin-labels" type="button" aria-label="Закрепить номера" aria-pressed="false" title="Закрепить номера петель и рядов при прокрутке"><span data-icon="pin"></span></button>
+            <div class="zoom" role="group" aria-label="Масштаб">
+              <button class="icon-button" id="zoom-out" type="button" aria-label="Уменьшить" title="Уменьшить"><span data-icon="minus"></span></button>
+              <button class="zoom-level" id="zoom-reset" type="button" title="Вписать всю схему (100%)" aria-label="Вписать всю схему (100%)">100%</button>
+              <button class="icon-button" id="zoom-in" type="button" aria-label="Увеличить" title="Увеличить"><span data-icon="plus"></span></button>
+            </div>
+          </div>
+        </section>
       </aside>
 
       <section class="panel workspace" aria-label="Рабочее поле">
-        <header class="workspace-header">
+        <div class="board-scroll" id="board-scroll">
+          <div class="board-stage">
+            <div class="chart-paper">
+              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент."></canvas>
+            </div>
+          </div>
+        </div>
+        <div class="workspace-footer">
           <div class="editing-tools">
             <div class="toolbar" role="group" aria-label="Инструменты">
               <button class="icon-button tool" data-mode="brush" type="button" aria-label="Кисть" title="Кисть (B)" aria-pressed="true"><span data-icon="pencil"></span></button>
@@ -116,7 +141,6 @@
                     </select>
                   </label>
                 </div>
-                <button class="icon-button" id="paste" type="button" aria-label="Вставить" title="Вставить (Ctrl/⌘ V)"><span data-icon="paste"></span></button>
                 <button class="icon-button" id="delete-selection" type="button" aria-label="Очистить выделенные клетки" title="Очистить выделенные клетки (Delete)"><span data-icon="eraser"></span></button>
                 <div class="insert-line" id="insert-line" role="group" aria-label="Действия с выделенными рядами или столбцами" hidden>
                   <button class="icon-button" id="insert-before" type="button" aria-label="Вставить перед выделением" title="Вставить перед выделением"><span data-icon="insert-line"></span></button>
@@ -129,24 +153,6 @@
               </div>
             </div>
           </div>
-          <div class="view-tools">
-            <button class="button secondary pin-labels" id="pin-labels" type="button" aria-label="Закрепить номера" aria-pressed="false" title="Закрепить номера петель и рядов при прокрутке"><span data-icon="pin"></span><span class="pin-label-text">Закрепить номера</span></button>
-            <div class="zoom" role="group" aria-label="Масштаб">
-              <button class="icon-button" id="zoom-out" type="button" aria-label="Уменьшить" title="Уменьшить"><span data-icon="minus"></span></button>
-              <button class="zoom-level" id="zoom-reset" type="button" title="Вписать всю схему (100%)" aria-label="Вписать всю схему (100%)">100%</button>
-              <button class="icon-button" id="zoom-in" type="button" aria-label="Увеличить" title="Увеличить"><span data-icon="plus"></span></button>
-            </div>
-          </div>
-        </header>
-        <div class="board-scroll" id="board-scroll">
-          <div class="board-stage">
-            <div class="chart-paper">
-              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
-            </div>
-          </div>
-        </div>
-        <div class="workspace-footer">
-          <div id="tool-hint"><span data-icon="info"></span><span id="tool-message">Проведите по ряду или столбцу и отпустите кнопку.</span></div>
           <div class="workspace-meta">
             <span id="selection-count" class="selection-count" hidden></span>
             <span id="stroke-count" class="stroke-count" hidden></span>
@@ -155,53 +161,55 @@
         </div>
       </section>
 
-      <aside class="panel inspector" aria-label="Параметры схемы">
-        <section class="panel-section">
-          <div class="section-heading"><span class="section-icon" data-icon="grid"></span><h2>Схема</h2></div>
-          <form id="dimensions">
-            <div class="dimension-fields">
-              <label>Петли<input id="columns" name="cols" type="number" min="1" max="500" required></label>
-              <label>Ряды<input id="rows" name="rows" type="number" min="1" max="500" required></label>
-            </div>
-            <div class="dimension-actions">
-              <button class="button secondary full" type="submit">Изменить размер</button>
-              <button id="edges" class="icon-button edge-button" type="button" aria-label="Добавить или убрать клетки с выбранной стороны" title="Изменить край схемы"><span data-icon="resize"></span></button>
-            </div>
-          </form>
-          <div class="preferences">
-            <label class="field select-field">Номера рядов
-              <select id="row-label-mode">
-                <option value="left">Слева</option>
-                <option value="right" selected>Справа</option>
-                <option value="both">С обеих сторон</option>
-                <option value="even-left">Чётные слева, нечётные справа</option>
-                <option value="odd-left">Нечётные слева, чётные справа</option>
-              </select>
-            </label>
-            <label class="switch-label"><span>Только лицевые ряды</span><input id="odd-rows" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
-            <div id="repeat-controls" hidden>
-              <label class="switch-label"><span>Показывать раппорт</span><input id="repeat-visible" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
-              <button class="button quiet" id="clear-repeat" type="button"><span data-icon="trash"></span>Убрать раппорт</button>
-            </div>
-            <p class="dialog-note" id="repeat-unset">Раппорт не задан</p>
-          </div>
-        </section>
-        <section class="panel-section legend-section">
-          <div class="section-heading">
-            <span class="section-icon" data-icon="list"></span><h2>Легенда</h2>
-            <label class="switch-label legend-toggle"><span>Показывать легенду</span><input id="legend-visible" type="checkbox" checked aria-controls="legend"><span class="switch" aria-hidden="true"></span></label>
-          </div>
-          <ul id="legend" class="legend-list"></ul>
-        </section>
-      </aside>
     </div>
+
+    <aside class="panel inspector" aria-label="Параметры схемы">
+      <section class="panel-section">
+        <div class="section-heading"><span class="section-icon" data-icon="grid"></span><h2>Схема</h2></div>
+        <form id="dimensions">
+          <div class="dimension-fields">
+            <label>Петли<input id="columns" name="cols" type="number" min="1" max="500" required></label>
+            <label>Ряды<input id="rows" name="rows" type="number" min="1" max="500" required></label>
+          </div>
+          <div class="dimension-actions">
+            <button class="button secondary full" type="submit">Изменить размер</button>
+            <button id="edges" class="icon-button edge-button" type="button" aria-label="Добавить или убрать клетки с выбранной стороны" title="Изменить край схемы"><span data-icon="resize"></span></button>
+          </div>
+        </form>
+        <div class="preferences">
+          <label class="field select-field">Номера рядов
+            <select id="row-label-mode">
+              <option value="left">Слева</option>
+              <option value="right" selected>Справа</option>
+              <option value="both">С обеих сторон</option>
+              <option value="even-left">Чётные слева, нечётные справа</option>
+              <option value="odd-left">Нечётные слева, чётные справа</option>
+            </select>
+          </label>
+          <label class="switch-label"><span>Только лицевые ряды</span><input id="odd-rows" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+          <div id="repeat-controls" hidden>
+            <label class="switch-label"><span>Показывать раппорт</span><input id="repeat-visible" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+            <button class="button quiet" id="clear-repeat" type="button"><span data-icon="trash"></span>Убрать раппорт</button>
+          </div>
+          <p class="dialog-note" id="repeat-unset">Раппорт не задан</p>
+        </div>
+      </section>
+      <section class="panel-section legend-section">
+        <div class="section-heading">
+          <span class="section-icon" data-icon="list"></span><h2>Легенда</h2>
+          <label class="switch-label legend-toggle"><span>Показывать легенду</span><input id="legend-visible" type="checkbox" checked aria-controls="legend"><span class="switch" aria-hidden="true"></span></label>
+        </div>
+        <ul id="legend" class="legend-list"></ul>
+      </section>
+    </aside>
+    <footer class="editor-status"><span class="save-status" id="save-status" role="status"><span data-icon="check-circle"></span><span id="save-message">Сохранено на устройстве</span></span></footer>
   </main>
 
   <main id="knit-follow" aria-labelledby="follow-title" hidden>
     <header class="follow-head">
       <div class="follow-heading">
         <div class="follow-chart-heading">
-          <span class="chart-title-icon" data-icon="knitting-needles" aria-hidden="true"></span>
+          <a class="chart-title-icon" href="./" aria-label="На главную" title="На главную" data-icon="knitting-needles"></a>
           <h1 id="follow-title" tabindex="-1">Вязание</h1>
         </div>
         <div class="follow-progress" id="follow-progress" hidden>
@@ -211,7 +219,7 @@
       </div>
       <div class="follow-toolbar">
         <div class="follow-sources">
-          <button class="button primary" type="button" id="follow-open" aria-haspopup="dialog"><span data-icon="folder"></span>Открыть</button>
+          <button class="button primary" type="button" id="follow-open" aria-haspopup="dialog" disabled><span data-icon="folder"></span>Открыть</button>
           <button class="button secondary" type="button" id="follow-save" title="Скачать PNG схемы с пометками" disabled><span data-icon="download"></span>Сохранить</button>
           <div class="follow-modes" id="follow-modes" aria-label="Вид схемы" role="group" hidden>
             <button class="icon-button" type="button" id="follow-overview" aria-pressed="true" aria-label="Вся схема" title="Вся схема"><span data-icon="chart-grid"></span></button>
@@ -220,7 +228,7 @@
         </div>
         <div class="follow-page-actions">
           <button class="icon-button" type="button" id="follow-awake" aria-pressed="false" title="Не гасить экран" aria-label="Не гасить экран" hidden><span data-icon="screen"></span></button>
-          <button class="button quiet" type="button" id="follow-close" aria-label="Вернуться в редактор" title="Вернуться в редактор"><span data-icon="pencil"></span><span class="follow-editor-label">Редактор</span></button>
+          <a class="button quiet" href="#editor" id="follow-close" aria-label="Вернуться в редактор" title="Вернуться в редактор"><span data-icon="pencil"></span><span class="follow-editor-label">Редактор</span></a>
         </div>
       </div>
       <p class="follow-notice" id="follow-notice" role="status" hidden></p>
@@ -325,7 +333,10 @@
 
       <dialog id="follow-palette-dialog" aria-labelledby="follow-palette-title">
         <div class="dialog-heading"><h2 id="follow-palette-title">Палитра пометок</h2><button type="button" class="icon-button" data-close="follow-palette-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
-        <div class="follow-palette-colors" id="follow-palette-colors" role="group" aria-label="Сохранённые цвета"></div>
+        <div class="follow-palette-bar">
+          <div class="follow-palette-colors" id="follow-palette-colors" role="group" aria-label="Сохранённые цвета"></div>
+          <button class="icon-button" type="button" id="follow-remove-colors" aria-label="Удалять цвета" title="Удалять цвета" aria-pressed="false"><span data-icon="trash"></span></button>
+        </div>
         <form id="follow-color-form" class="follow-color-form">
           <label>Цвет <input id="follow-color" type="color"></label>
           <label>Прозрачность <input id="follow-transparency" type="range" min="0" max="99" value="60"><output id="follow-transparency-value" for="follow-transparency">60%</output></label>
@@ -372,64 +383,6 @@
       <p class="dialog-note" id="delete-project-note"></p>
       <div class="dialog-actions"><button class="button secondary" value="cancel" autofocus>Отмена</button><button class="button danger" value="delete">Удалить</button></div>
     </form>
-  </dialog>
-
-  <dialog id="patterns-dialog" aria-labelledby="patterns-title">
-    <div class="dialog-heading"><h2 id="patterns-title">Коллекция схем</h2><button class="icon-button" type="button" data-close="patterns-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
-    <ul id="pattern-list" class="pattern-list"></ul>
-  </dialog>
-
-  <dialog id="knit-preview-dialog" aria-labelledby="knit-preview-title">
-    <div class="dialog-heading"><h2 id="knit-preview-title">Предпросмотр вязки</h2><button class="icon-button" type="button" data-close="knit-preview-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
-    <div class="knit-preview-layout">
-      <figure class="knit-preview-figure">
-        <canvas id="knit-preview-image" width="512" height="512" role="img" aria-label="Визуализация вязаного узора"></canvas>
-      </figure>
-      <div class="knit-preview-controls">
-        <label class="field select-field">Изделие
-          <select id="knit-preview-shape">
-            <option value="swatch">Образец</option>
-            <option value="scarf">Шарф</option>
-            <option value="hat">Шапка</option>
-            <option value="sweater">Свитер</option>
-          </select>
-        </label>
-        <label class="field select-field">Участок схемы
-          <select id="knit-preview-region">
-            <option value="chart">Вся схема</option>
-            <option value="repeat">Раппорт</option>
-            <option value="selection">Выделение</option>
-          </select>
-        </label>
-        <label class="field select-field" id="knit-preview-even-field">Изнаночные ряды
-          <select id="knit-preview-even">
-            <option value="stockinette">Все изнаночные</option>
-            <option value="pattern">По рисунку</option>
-          </select>
-        </label>
-        <label class="field knit-yarn-color">Цвет пряжи<input id="knit-preview-color" type="color" value="#ab80ac"></label>
-        <label class="switch-label"><span>Цвета клеток как пряжа</span><input id="knit-preview-chart-colors" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
-        <p id="knit-preview-notes" class="dialog-note" hidden></p>
-      </div>
-    </div>
-    <div class="knit-ai">
-      <div id="knit-cache-controls" class="knit-cache-controls" hidden>
-        <div class="knit-cache-actions">
-          <label class="switch-label"><span>Сохранять модель на устройстве</span><input id="knit-cache-save" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
-          <button id="knit-cache-remove" class="button quiet" type="button" hidden>Удалить модель</button>
-        </div>
-        <p id="knit-cache-status" class="dialog-note" role="status"></p>
-      </div>
-      <div class="knit-ai-actions">
-        <button id="knit-ai-generate" class="button primary" type="button">Сгенерировать фотореалистичный эскиз</button>
-        <button id="knit-ai-cancel" class="button secondary" type="button" hidden>Отменить</button>
-      </div>
-      <p id="knit-ai-note" class="dialog-note"></p>
-      <p id="knit-ai-status" class="dialog-note" role="status"></p>
-      <figure id="knit-ai-result" class="knit-preview-figure knit-ai-result" hidden>
-        <img id="knit-ai-image" alt="Сгенерированный эскиз изделия" width="512" height="512">
-      </figure>
-    </div>
   </dialog>
 
   <dialog id="color-dialog" aria-labelledby="color-title">
@@ -500,7 +453,7 @@
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
       <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
       <li>Нажмите на номер, чтобы выделить весь ряд или столбец. Проведите по номерам или нажмите первый и последний с зажатым Shift при втором клике, чтобы выделить диапазон. ⌘ на Mac или Ctrl на других системах добавляет или снимает отдельные ряды или столбцы при клике.</li>
-      <li>В режиме «Выделение» проведите по сетке или поставьте курсор в нужную клетку. Shift + стрелка меняет границу выделения на одну клетку, а Ctrl + Shift + стрелка переносит её к краю схемы. Стрелки по двум осям образуют прямоугольник. Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки укажите левую верхнюю клетку.</li>
+      <li>В режиме «Выделение» проведите по сетке или поставьте курсор в нужную клетку. Ctrl + стрелка перемещает выделение к краю схемы. Shift + стрелка меняет границу выделения на одну клетку, а Ctrl + Shift + стрелка переносит её к краю схемы. Стрелки по двум осям образуют прямоугольник. Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки нажмите Ctrl/⌘ + V и укажите левую верхнюю клетку.</li>
       <li>Выделите ряды или столбцы по номерам, чтобы вставить рядом пустой ряд или столбец. Кнопка с корзиной удаляет выделенные столбцы. Ластик очищает клетки, не меняя размер схемы.</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Если браузер поддерживает диалог сохранения, можно выбрать папку и имя файла. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>
