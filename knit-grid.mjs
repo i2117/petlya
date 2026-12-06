@@ -258,7 +258,7 @@ function candidateFrames(rowPeaks, columnPeaks) {
   return frames.sort((a, b) => b.score - a.score).slice(0, 5);
 }
 
-function countInsideFrame(pixels, width, height, frame, vertical) {
+function countInsideFrame(pixels, width, height, frame, vertical, minCells = 4) {
   const [start, end, limit, from, to, along, across] = vertical
     ? [frame.left, frame.right, width, frame.top, frame.bottom, width, 1]
     : [frame.top, frame.bottom, height, frame.left, frame.right, 1, width];
@@ -280,7 +280,7 @@ function countInsideFrame(pixels, width, height, frame, vertical) {
 
   const span = end - start;
   let best = null;
-  for (let cells = 4; cells <= Math.min(maxRows, span / 7); cells++) {
+  for (let cells = minCells; cells <= Math.min(maxRows, span / 7); cells++) {
     const spacing = span / cells;
     let hits = 0;
     let evidence = 0;
@@ -327,13 +327,38 @@ export function findGrid(imageData) {
   return { rows, cols, top: top / height, bottom: bottom / height, left: left / width, right: right / width };
 }
 
-export async function recognizeGrid(image) {
-  const scale = Math.min(1, sampleSide / Math.max(image.naturalWidth, image.naturalHeight));
+export function findGridSize(imageData) {
+  const { width, height } = imageData;
+  const grid = findGrid(imageData);
+  let pixels;
+  const frame = { left: 0, right: width, top: 0, bottom: height };
+
+  function count(vertical) {
+    const [start, end, cells] = vertical
+      ? [grid?.left, grid?.right, grid?.cols]
+      : [grid?.top, grid?.bottom, grid?.rows];
+    if (cells) {
+      const tolerance = (end - start) / cells * .4;
+      if (start <= tolerance && 1 - end <= tolerance) return cells;
+    }
+    return countInsideFrame(pixels ??= luminance(imageData), width, height, frame, vertical, 2);
+  }
+
+  return { rows: count(false), cols: count(true) };
+}
+
+export async function recognizeGrid(image, frame) {
+  const { left = 0, right = 1, top = 0, bottom = 1 } = frame ?? {};
+  const x = left * image.naturalWidth;
+  const y = top * image.naturalHeight;
+  const width = (right - left) * image.naturalWidth;
+  const height = (bottom - top) * image.naturalHeight;
+  const scale = Math.min(1, sampleSide / Math.max(width, height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d");
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
   let worker;
   try {
@@ -341,15 +366,16 @@ export async function recognizeGrid(image) {
     return await new Promise((resolve, reject) => {
       worker.onmessage = (event) => resolve(event.data);
       worker.onerror = worker.onmessageerror = reject;
-      worker.postMessage(data);
+      worker.postMessage({ data, bounded: Boolean(frame) });
     });
   } catch {
-    return findGrid(data);
+    return frame ? findGridSize(data) : findGrid(data);
   } finally {
     worker?.terminate();
   }
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && globalThis instanceof WorkerGlobalScope) {
-  globalThis.onmessage = (event) => globalThis.postMessage(findGrid(event.data));
+  globalThis.onmessage = ({ data: { data, bounded } }) =>
+    globalThis.postMessage(bounded ? findGridSize(data) : findGrid(data));
 }

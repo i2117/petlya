@@ -1,5 +1,5 @@
 import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=4";
-import { recognizeGrid } from "./knit-grid.mjs?v=2";
+import { recognizeGrid } from "./knit-grid.mjs?v=3";
 import {
   chartStitchGrid, chartStitchSymbols, countMatchingStitches, editStitchRange, paintStitchRow, resizeStitchEdits, resizeStitchHistory,
   setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
@@ -74,6 +74,8 @@ export function initKnitFollow({
   const setup = byId("setup");
   const rowsInput = byId("rows");
   const colsInput = byId("cols");
+  const gridSizeInputs = { rows: rowsInput, cols: colsInput };
+  const editedGridSizes = new Set();
   const gridFrame = byId("grid-frame");
   const gridHandles = byId("grid-handles");
   const progress = byId("progress-dialog");
@@ -109,6 +111,7 @@ export function initKnitFollow({
   let exporting = false;
   let pick = null;
   let cornerDrag = null;
+  let gridCheck = null;
   let stitchDrag = null;
   let stitchPreferences = { selected: defaultStitchColor, colors: [defaultStitchColor] };
   let lock = null;
@@ -302,6 +305,54 @@ export function initKnitFollow({
     if (restore) moveCorner(vertical, horizontal, startX, startY);
   }
 
+  function updateSetupStatus() {
+    const tips = {
+      recognized: "Сетка найдена. Проверьте число рядов и петель в ряду. Углы рамки можно перетащить.",
+      unknown: "Укажите границы сетки для подсчёта или введите число рядов и петель в ряду вручную.",
+      edited: "Проверьте число рядов и петель в ряду по сетке в рамке.",
+      incomplete: "Не все размеры удалось подсчитать. Проверьте число рядов и петель в ряду и заполните пустые поля.",
+      "missing-columns": "Укажите число петель в ряду, чтобы отмечать петли и видеть статистику.",
+    };
+    byId("save-setup").disabled = Boolean(pick || gridCheck);
+    byId("setup-tip").textContent = pick?.corner
+      ? "Нажмите на противоположный угол сетки."
+      : pick ? "Нажмите на любой угол сетки."
+        : gridCheck ? "Подсчитываем ряды и петли в ряду внутри рамки…"
+          : tips[draft.gridStatus];
+  }
+
+  function cancelGridCheck() {
+    clearTimeout(gridCheck?.timer);
+    gridCheck = null;
+  }
+
+  function suggestGridSize(dimensions = ["rows", "cols"]) {
+    cancelGridCheck();
+    if (dimensions.every((dimension) => editedGridSizes.has(dimension))) {
+      draft.gridStatus = "edited";
+      updateSetupStatus();
+      return;
+    }
+    const { top, bottom, left, right } = draft;
+    const source = imageInfo.source;
+    const check = {
+      timer: setTimeout(async () => {
+        const sizes = await recognizeGrid(source, { top, bottom, left, right }).catch(() => null);
+        if (gridCheck !== check) return;
+        const automatic = dimensions.filter((dimension) => !editedGridSizes.has(dimension));
+        for (const dimension of automatic) {
+          if (sizes?.[dimension]) gridSizeInputs[dimension].value = sizes[dimension];
+        }
+        draft.gridStatus = automatic.every((dimension) => sizes?.[dimension]) ? "edited" : "incomplete";
+        gridCheck = null;
+        paintGridGuides();
+        updateSetupStatus();
+      }, 180),
+    };
+    gridCheck = check;
+    updateSetupStatus();
+  }
+
   function center(y) {
     if (page.hidden || reader.hidden || !imageInfo) return;
     const outer = view.getBoundingClientRect();
@@ -366,19 +417,9 @@ export function initKnitFollow({
     const band = byId("active-band");
     if (draft) {
       byId("save-setup").textContent = draft.id ? "Сохранить настройки" : "Подтвердить и начать";
-      byId("save-setup").disabled = Boolean(pick);
       byId("pick").textContent = pick ? "Отменить выбор" : "Указать границы";
       byId("pick").setAttribute("aria-pressed", String(Boolean(pick)));
-      const tips = {
-        recognized: "Сетка найдена. Проверьте число рядов и петель в ряду. Углы рамки можно перетащить.",
-        unknown: "Введите число рядов и петель в ряду. При необходимости укажите границы сетки.",
-        edited: "Проверьте размеры сетки. Для уточнения границ перетащите углы рамки.",
-        "missing-columns": "Укажите число петель в ряду, чтобы отмечать петли и видеть статистику.",
-      };
-      byId("setup-tip").textContent = pick?.corner
-        ? "Нажмите на противоположный угол сетки."
-        : pick ? "Нажмите на любой угол сетки."
-          : tips[draft.gridStatus];
+      updateSetupStatus();
       const guide = byId("guide");
       guide.hidden = !pick?.corner;
       if (pick?.corner) {
@@ -414,6 +455,7 @@ export function initKnitFollow({
 
   function showSession(session, info, history, symbols) {
     finishCornerDrag();
+    cancelGridCheck();
     setStitchTool(false);
     if (draft) zoom = 1;
     selected = session;
@@ -496,6 +538,7 @@ export function initKnitFollow({
 
   function clearImage() {
     finishCornerDrag();
+    cancelGridCheck();
     if (imageInfo) URL.revokeObjectURL(imageInfo.url);
     imageInfo = draft = pick = null;
     image.removeAttribute("src");
@@ -575,6 +618,8 @@ export function initKnitFollow({
   function startSetup(data, gridStatus = "edited") {
     chooser.close();
     finishCornerDrag();
+    cancelGridCheck();
+    editedGridSizes.clear();
     setStitchTool(false);
     draft = { ...data, gridStatus };
     pick = null;
@@ -746,8 +791,12 @@ export function initKnitFollow({
   });
 
   byId("align").addEventListener("click", () => startSetup(selected));
-  rowsInput.addEventListener("input", () => paintGridGuides());
-  colsInput.addEventListener("input", () => paintGridGuides());
+  for (const [dimension, input] of Object.entries(gridSizeInputs)) {
+    input.addEventListener("input", () => {
+      editedGridSizes.add(dimension);
+      paintGridGuides();
+    });
+  }
   gridHandles.addEventListener("pointerdown", (event) => {
     const handle = event.target.closest("[data-corner]");
     if (!handle || !draft || pick || cornerDrag || event.button !== 0) return;
@@ -779,8 +828,10 @@ export function initKnitFollow({
   });
   gridHandles.addEventListener("pointerup", (event) => {
     if (cornerDrag?.pointer !== event.pointerId) return;
+    const { vertical, horizontal, startX, startY } = cornerDrag;
     dragCorner(event);
     finishCornerDrag();
+    if (draft[horizontal] !== startX || draft[vertical] !== startY) suggestGridSize();
   });
   for (const type of ["pointercancel", "lostpointercapture"]) {
     gridHandles.addEventListener(type, (event) => {
@@ -801,7 +852,9 @@ export function initKnitFollow({
     event.preventDefault();
     const [vertical, horizontal] = handle.dataset.corner.split(" ");
     const x = draft[horizontal] ?? (horizontal === "left" ? 0 : 1);
-    moveCorner(vertical, horizontal, x + dx / imageInfo.width, draft[vertical] + dy / imageInfo.height);
+    const y = draft[vertical];
+    moveCorner(vertical, horizontal, x + dx / imageInfo.width, y + dy / imageInfo.height);
+    if (draft[horizontal] !== x || draft[vertical] !== y) suggestGridSize();
   });
 
   byId("pick").addEventListener("click", () => {
@@ -827,8 +880,8 @@ export function initKnitFollow({
       draft.bottom = Math.max(y, firstY);
       draft.left = Math.min(x, firstX);
       draft.right = Math.max(x, firstX);
-      draft.gridStatus = "edited";
       pick = null;
+      suggestGridSize();
     }
     notice();
     render();
@@ -842,7 +895,7 @@ export function initKnitFollow({
   }));
   setup.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!draft || pick || cornerDrag) return;
+    if (!draft || pick || cornerDrag || gridCheck) return;
     task(async () => {
       const { id, newId, blob, gridStatus, ...data } = draft;
       data.rows = rowsInput.valueAsNumber;
@@ -867,6 +920,7 @@ export function initKnitFollow({
     if (!selected || draft || busy) return false;
     if (selected.cols) return true;
     startSetup(selected, "missing-columns");
+    suggestGridSize(["cols"]);
     return false;
   }
 
