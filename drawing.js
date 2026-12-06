@@ -25,7 +25,7 @@ const ChartDrawing = (() => {
     symbols: '<path d="M6 5v14m6-11a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm8-3v14"/>',
     "knit-stitch": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8"/>',
     "knit-loop": loopPath,
-    "knit-loop-count": `<g transform="translate(-1 4) scale(.84)">${loopPath}</g><path d="m16 3 5 5m0-5-5 5"/>`,
+    "knit-loop-count": `<g transform="translate(-1 4) scale(.84)">${loopPath}</g><text x="16" y="9" fill="currentColor" stroke="none" font-family="Georgia, serif" font-size="11" font-style="italic" font-weight="bold">x</text>`,
     "knitting-needles": '<path d="M3.5 3.5 16 10M20.5 3.5 8 10M2.8 4.8l1.4-2.6m15.6 0 1.4 2.6M5 10h14v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9Z"/><path stroke-width="1.15" d="m8 13 1.4 1.7 1.4-1.7m2.4 0 1.4 1.7 1.4-1.7m-8 3.4 1.4 1.7 1.4-1.7m2.4 0 1.4 1.7 1.4-1.7"/>',
     "knit-cable": '<path d="M3 17h3c4 0 8-10 12-10h3M3 7h3c1.7 0 3.3 1.6 4.9 3.7m2.2 2.6c1.6 2.1 3.2 3.7 4.9 3.7h3"/>',
     "magic-wand": '<path d="m4 19 9-9 2 2-9 9-2-2Zm8-8 2 2M16 3v4m-2-2h4m2 5v4m-2-2h4M7 4v4M5 6h4"/>',
