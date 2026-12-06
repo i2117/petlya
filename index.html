@@ -7,11 +7,11 @@
   <meta name="description" content="Создавайте и редактируйте схемы вязания спицами, отмечайте раппорты и сохраняйте схемы с условными обозначениями.">
   <title>Петля — редактор схем вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=17">
-  <link rel="stylesheet" href="knit-follow.css?v=8">
+  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="knit-follow.css?v=9">
   <script defer src="model.js?v=15"></script>
-  <script defer src="drawing.js?v=19"></script>
-  <script defer src="editor.js?v=26"></script>
+  <script defer src="drawing.js?v=20"></script>
+  <script defer src="editor.js?v=27"></script>
 </head>
 <body>
   <header class="app-header" id="editor-header">
@@ -33,8 +33,8 @@
   <main class="app" id="editor-page">
     <section class="document-bar" aria-label="Текущая схема">
       <div class="document-name">
+        <button id="rename" class="icon-button rename chart-title-icon" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
         <h1><input id="project-name" aria-label="Название схемы" maxlength="80" value="Ажурные ромбы" spellcheck="false"></h1>
-        <button id="rename" class="icon-button rename" type="button" title="Переименовать схему" aria-label="Переименовать схему"><span data-icon="pencil"></span></button>
       </div>
       <div class="document-feature-actions">
         <button id="open-knit-follow" class="button primary" type="button" aria-controls="knit-follow" disabled><span data-icon="check-circle"></span>Вязание</button>
@@ -141,7 +141,7 @@
         <div class="board-scroll" id="board-scroll">
           <div class="board-stage">
             <div class="chart-paper">
-              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. В режиме выделения Shift и стрелка выделяют до края схемы. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
+              <canvas id="chart" tabindex="0" aria-label="Схема вязания. Клик по номеру выделяет ряд или столбец. Перетаскивание по номерам или Shift и клик выделяют диапазон. Стрелки перемещают курсор. Пробел или Enter применяет выбранный инструмент." aria-describedby="tool-hint"></canvas>
             </div>
           </div>
         </div>
@@ -200,7 +200,10 @@
   <main id="knit-follow" aria-labelledby="follow-title" hidden>
     <header class="follow-head">
       <div class="follow-heading">
-        <h1 id="follow-title" tabindex="-1">Вязание</h1>
+        <div class="follow-chart-heading">
+          <span class="chart-title-icon" data-icon="knitting-needles" aria-hidden="true"></span>
+          <h1 id="follow-title" tabindex="-1">Вязание</h1>
+        </div>
         <div class="follow-progress" id="follow-progress" hidden>
           <strong id="follow-current" aria-live="polite"></strong>
           <span id="follow-count" aria-label="Провязанные ряды"></span>
@@ -497,7 +500,7 @@
       <li>Перетащите обозначение на новое место внутри вкладки. С клавиатуры перейдите к обозначению клавишей Tab, затем нажмите Shift + ← или Shift + →.</li>
       <li>Чтобы заполнить выделение, включите «Наносить символ», «Наносить цвет» или оба переключателя и нажмите «Заполнить».</li>
       <li>Нажмите на номер, чтобы выделить весь ряд или столбец. Проведите по номерам или нажмите первый и последний с зажатым Shift при втором клике, чтобы выделить диапазон. ⌘ на Mac или Ctrl на других системах добавляет или снимает отдельные ряды или столбцы при клике.</li>
-      <li>В режиме «Выделение» проведите по сетке или поставьте курсор в нужную клетку и нажмите Shift + стрелку, чтобы выделить до края схемы. Для прямоугольника нажмите Shift со стрелками по двум осям. Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки укажите левую верхнюю клетку.</li>
+      <li>В режиме «Выделение» проведите по сетке или поставьте курсор в нужную клетку. Shift + стрелка меняет границу выделения на одну клетку, а Ctrl + Shift + стрелка переносит её к краю схемы. Стрелки по двум осям образуют прямоугольник. Действия появятся справа от инструментов или в меню «Действия выделения». При копировании раздельных рядов или столбцов промежутки пропускаются. Для вставки укажите левую верхнюю клетку.</li>
       <li>Выделите ряды или столбцы по номерам, чтобы вставить рядом пустой ряд или столбец. Кнопка с корзиной удаляет выделенные столбцы. Ластик очищает клетки, не меняя размер схемы.</li>
       <li>Раппорт можно пропустить. Чтобы его отметить, проведите инструментом «Раппорт» от одного угла повтора до другого.</li>
       <li>Экспортируйте PNG для печати или JSON для переноса проекта. Если браузер поддерживает диалог сохранения, можно выбрать папку и имя файла. Схема, палитра и библиотека обозначений сохраняются в браузере.</li>

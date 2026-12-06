@@ -20,7 +20,7 @@
   const hints = {
     brush: "Проведите по ряду или столбцу и отпустите кнопку.",
     erase: "Проведите ластиком по ряду или столбцу и отпустите кнопку.",
-    select: "Проведите по клеткам или нажмите Shift и стрелку, чтобы выделить до края.",
+    select: "Shift + стрелка расширяет выделение на клетку, Ctrl + Shift + стрелка — до края.",
     repeat: "Проведите от одного угла раппорта до другого.",
     pan: "Перетащите схему, чтобы увидеть другие клетки.",
     sample: "Нажмите на клетку, чтобы добавить её цвет в палитру.",
@@ -75,7 +75,7 @@
   let keyboard = false;
   let selection = null;
   let selectionStart = null;
-  let edgeSelectionAnchor = null;
+  let keyboardSelectionAnchor = null;
   let selectedAxis = null;
   let block = null;
   let mirrorX = false;
@@ -721,7 +721,7 @@
     strokeFeedback = null;
     selection = null;
     selectionStart = null;
-    edgeSelectionAnchor = null;
+    keyboardSelectionAnchor = null;
     selectedAxis = null;
     hover = null;
   }
@@ -739,7 +739,7 @@
     mode = next;
     strokeFeedback = null;
     selectionStart = null;
-    edgeSelectionAnchor = null;
+    keyboardSelectionAnchor = null;
     if (next !== "select") {
       selection = null;
       selectedAxis = null;
@@ -1056,7 +1056,7 @@
     if (!number && !point && !panning) return;
     event.preventDefault();
     keyboard = false;
-    edgeSelectionAnchor = null;
+    keyboardSelectionAnchor = null;
     rememberPointer(event);
     canvas.focus({ preventScroll: true });
     strokeFeedback = null;
@@ -1177,7 +1177,7 @@
   }
 
   function useKeyboardTool() {
-    edgeSelectionAnchor = null;
+    keyboardSelectionAnchor = null;
     if (mode === "select" || mode === "repeat") {
       selectedAxis = null;
       if (selectionStart) {
@@ -1200,26 +1200,20 @@
   }
 
   const directions = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-  function moveCursor([row, col], extend) {
+  function moveCursor([row, col], extend, toEdge) {
     const axis = selectedAxis?.axis;
-    if (extend && mode === "select" && !axis) {
-      edgeSelectionAnchor ??= selectionStart ?? cursor;
-      selectionStart = null;
-      cursor = {
-        row: row ? (row < 0 ? 0 : chart.rows - 1) : cursor.row,
-        col: col ? (col < 0 ? 0 : chart.cols - 1) : cursor.col,
-      };
-      selection = M.bounds(edgeSelectionAnchor, cursor);
-      updateTools();
-      return;
-    }
+    const extendCells = extend && mode === "select" && !axis;
+    keyboardSelectionAnchor = extendCells ? keyboardSelectionAnchor ?? selectionStart ?? cursor : null;
 
-    edgeSelectionAnchor = null;
     cursor = {
-      row: Math.max(0, Math.min(chart.rows - 1, cursor.row + row)),
-      col: Math.max(0, Math.min(chart.cols - 1, cursor.col + col)),
+      row: Math.max(0, Math.min(chart.rows - 1, cursor.row + row * (toEdge ? chart.rows : 1))),
+      col: Math.max(0, Math.min(chart.cols - 1, cursor.col + col * (toEdge ? chart.cols : 1))),
     };
-    if (extend && axis && (axis === "row" ? row : col)) {
+    if (extendCells) {
+      selectionStart = null;
+      selection = M.bounds(keyboardSelectionAnchor, cursor);
+      updateTools();
+    } else if (extend && axis && (axis === "row" ? row : col)) {
       selectAxis(axis, selectedAxis.anchor, cursor[axis]);
       updateTools();
     }
@@ -1227,15 +1221,17 @@
   }
 
   canvas.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || gesture) return;
+    if (event.metaKey || event.altKey || gesture) return;
     const direction = directions[event.key];
+    const toEdge = direction && mode === "select" && event.ctrlKey && event.shiftKey;
+    if (event.ctrlKey && !toEdge) return;
     if (!direction && event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();
     keyboard = true;
     pointer = null;
     hover = null;
     if (direction) {
-      moveCursor(direction, event.shiftKey);
+      moveCursor(direction, event.shiftKey, toEdge);
       scrollToCursor();
       requestPaint();
     } else {

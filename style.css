@@ -52,15 +52,16 @@ h1, h2, p { margin: 0; }
 
 .app { padding-top: 14px; padding-bottom: 32px; }
 .document-bar { min-height: 52px; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
-.document-name { gap: 7px; min-width: 0; }
-.document-name h1 { min-width: 0; line-height: 1.16; }
+.document-name { gap: 7px; min-width: 0; font-size: clamp(1.5rem, 3vw, 2.15rem); }
+.document-name h1 { min-width: 0; font-size: inherit; line-height: 1.16; }
 #project-name {
-  width: 15ch; max-width: min(54vw, 670px); min-width: 4ch; font-size: clamp(1.5rem, 3vw, 2.15rem); font-weight: 740;
+  width: 15ch; max-width: min(54vw, 670px); min-width: 4ch; font-weight: 740;
   letter-spacing: -.045em; padding: 5px 3px; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 8px; text-overflow: ellipsis;
 }
 #project-name:focus { background: #fff; border-color: #d9cbed; text-overflow: clip; outline: 0; }
-.rename { margin-left: 1px; }
-.rename svg { width: 17px; height: 17px; }
+.rename { width: 1.2em; height: 1.2em; font-size: inherit; }
+.chart-title-icon { color: var(--accent); }
+.chart-title-icon svg { width: 1em; height: 1em; }
 .document-actions { gap: 14px; }
 .document-feature-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .save-status { display: flex; gap: 7px; align-items: center; font-size: .875rem; color: var(--muted); }

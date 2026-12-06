@@ -21,12 +21,19 @@
   gap: 8px;
 }
 .follow-heading, .follow-toolbar, .follow-footer { justify-content: space-between; }
-.follow-heading h1 {
+.follow-chart-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: clamp(1.125rem, 3vw, 1.65rem);
+}
+.follow-chart-heading h1 {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: clamp(1.125rem, 3vw, 1.65rem);
+  font-size: inherit;
   line-height: 1.25;
   letter-spacing: -.035em;
 }
