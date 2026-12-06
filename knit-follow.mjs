@@ -101,7 +101,7 @@ export function initKnitFollow({
   let sessions = [];
   let selected = null;
   let selectedSymbols = null;
-  let countStitches = false;
+  let countStitches = true;
   let draft = null;
   let zoom = 1;
   let imageInfo = null;
@@ -456,7 +456,7 @@ export function initKnitFollow({
   function showSession(session, info, history, symbols) {
     finishCornerDrag();
     cancelGridCheck();
-    setStitchTool(false);
+    cancelStitchDrag();
     if (draft) zoom = 1;
     selected = session;
     selectedSymbols = symbols ?? null;
@@ -465,6 +465,7 @@ export function initKnitFollow({
     if (info !== imageInfo) showImage(info);
     sessionMarkHistory.set(session.id, history);
     marks.setProject(selected, history);
+    setStitchTool(Boolean(selected.cols));
     render();
     currentCenter();
   }
@@ -688,6 +689,7 @@ export function initKnitFollow({
       releaseLock();
       return;
     }
+    setStitchTool(Boolean(selected?.cols && !draft));
     render();
     currentCenter();
     byId("title").focus({ preventScroll: true });
@@ -908,6 +910,7 @@ export function initKnitFollow({
         draft = null;
         zoom = 1;
         marks.setProject({ id, ...data }, sessionMarkHistory.get(id));
+        setStitchTool(true);
         await update(data, true);
       } else {
         await register({ id: newId, ...data }, blob, imageInfo);
