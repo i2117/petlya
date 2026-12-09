@@ -1,3 +1,5 @@
+import { readGridNumbering } from "./knit-numbering.mjs?v=1";
+
 const sampleSide = 1600;
 const minLineContrast = 10;
 const minCell = 3;
@@ -360,22 +362,37 @@ export async function recognizeGrid(image, frame) {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let numbering;
+  if (frame) {
+    const scale = Math.min(1, sampleSide / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    numbering = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  }
+  const input = { data, frame, numbering };
   let worker;
   try {
     worker = new Worker(import.meta.url, { type: "module" });
     return await new Promise((resolve, reject) => {
       worker.onmessage = (event) => resolve(event.data);
       worker.onerror = worker.onmessageerror = reject;
-      worker.postMessage({ data, bounded: Boolean(frame) });
+      worker.postMessage(input);
     });
   } catch {
-    return frame ? findGridSize(data) : findGrid(data);
+    return recognizeSample(input);
   } finally {
     worker?.terminate();
   }
 }
 
+function recognizeSample({ data, frame, numbering }) {
+  if (!frame) return findGrid(data);
+  const sizes = findGridSize(data);
+  try { return readGridNumbering(numbering, frame, sizes); }
+  catch { return sizes; }
+}
+
 if (typeof WorkerGlobalScope !== "undefined" && globalThis instanceof WorkerGlobalScope) {
-  globalThis.onmessage = ({ data: { data, bounded } }) =>
-    globalThis.postMessage(bounded ? findGridSize(data) : findGrid(data));
+  globalThis.onmessage = ({ data }) => globalThis.postMessage(recognizeSample(data));
 }
