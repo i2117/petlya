@@ -8,10 +8,10 @@
   <title>Петля — схемы вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=20">
-  <link rel="stylesheet" href="knit-follow.css?v=12">
+  <link rel="stylesheet" href="knit-follow.css?v=11">
   <script defer src="model.js?v=15"></script>
   <script defer src="drawing.js?v=23"></script>
-  <script defer src="editor.js?v=33"></script>
+  <script defer src="editor.js?v=32"></script>
 </head>
 <body>
   <main class="home-page" id="home-page" aria-labelledby="home-title">
@@ -256,17 +256,15 @@
     </section>
     <div class="follow-reader" id="follow-reader" hidden>
       <form id="follow-setup" class="follow-setup" hidden>
-        <h2 id="follow-setup-step" tabindex="-1"></h2>
-        <div class="follow-setup-settings" id="follow-setup-settings" hidden>
+        <div class="follow-setup-settings">
           <label>Рядов на схеме <input id="follow-rows" type="number" min="1" max="1000" required></label>
           <label>Петель в ряду <input id="follow-cols" type="number" min="1" max="1000" required></label>
           <label>Начинать <select id="follow-direction"><option value="up">Снизу</option><option value="down">Сверху</option></select></label>
+          <button type="button" class="button secondary" id="follow-pick" aria-pressed="false">Указать границы</button>
         </div>
         <p id="follow-setup-tip" aria-live="polite"></p>
         <div class="follow-setup-actions">
           <button type="button" class="button quiet" id="follow-cancel-setup">Отмена</button>
-          <button type="button" class="button secondary" id="follow-setup-back" hidden>Назад</button>
-          <button type="button" class="button primary" id="follow-setup-next">Подтвердить угол</button>
           <button type="submit" class="button primary" id="follow-save-setup">Подтвердить и начать</button>
         </div>
       </form>
@@ -281,9 +279,12 @@
               <div id="follow-shade-bottom" class="follow-shade" hidden></div>
               <div id="follow-active-band" class="follow-active-band" hidden></div>
               <div id="follow-grid-frame" class="follow-grid-frame" hidden></div>
+              <div id="follow-guide" class="follow-guide" hidden></div>
             </div>
             <div class="follow-grid-handles" id="follow-grid-handles" role="group" aria-label="Углы рамки сетки" hidden>
               <button class="follow-grid-handle" type="button" data-corner="top left" aria-label="Верхний левый угол"></button>
+              <button class="follow-grid-handle" type="button" data-corner="top right" aria-label="Верхний правый угол"></button>
+              <button class="follow-grid-handle" type="button" data-corner="bottom left" aria-label="Нижний левый угол"></button>
               <button class="follow-grid-handle" type="button" data-corner="bottom right" aria-label="Нижний правый угол"></button>
             </div>
           </div>
@@ -334,18 +335,9 @@
       <dialog id="follow-progress-dialog" aria-labelledby="follow-progress-title">
         <div class="dialog-heading"><h2 id="follow-progress-title">Перейти к ряду</h2><button type="button" class="icon-button" data-close="follow-progress-dialog" aria-label="Закрыть"><span data-icon="close"></span></button></div>
         <form id="follow-progress-form">
-          <label class="field">Номер ряда<input id="follow-progress-input" type="number" min="1" aria-describedby="follow-progress-range" required></label>
-          <p class="dialog-note" id="follow-progress-range"></p>
+          <label class="field">Номер ряда<input id="follow-progress-input" type="number" min="1" required></label>
           <div class="dialog-actions"><button type="submit" class="button primary">Перейти</button></div>
         </form>
-        <div id="follow-progress-choice" hidden>
-          <p class="dialog-note" id="follow-progress-summary"></p>
-          <div class="dialog-actions follow-progress-options">
-            <button type="button" class="button quiet" id="follow-progress-back">Назад</button>
-            <button type="button" class="button secondary" id="follow-progress-reset">Пересчитать по ряду</button>
-            <button type="button" class="button primary" id="follow-progress-keep">Сохранить прогресс</button>
-          </div>
-        </div>
       </dialog>
 
       <dialog id="follow-statistics-dialog" aria-labelledby="follow-statistics-title">

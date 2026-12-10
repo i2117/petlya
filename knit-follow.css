@@ -85,7 +85,6 @@
 }
 .follow-setup-settings, .follow-setup-actions { flex-wrap: wrap; }
 .follow-setup-actions { justify-content: flex-end; }
-.follow-setup h2 { font-size: 1rem; line-height: 1.3; }
 .follow-setup label { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; }
 .follow-setup input, .follow-setup select, #follow-progress-input {
   border: 1px solid var(--line);
@@ -109,10 +108,8 @@
 }
 .follow-viewport:focus-visible { outline-offset: -2px; }
 .follow-paper-wrap { width: max-content; min-width: 100%; display: grid; justify-items: center; padding: 8px; }
-.follow-reader[data-calibrating] .follow-paper-wrap { padding: var(--corner-padding-y, 0) var(--corner-padding-x, 0); }
 .follow-paper { position: relative; overflow: hidden; background: #fff; box-shadow: 0 3px 14px #3725511c; }
-.follow-reader[data-calibrating] .follow-paper { cursor: crosshair; overflow: visible; }
-.follow-paper[data-marking="pen"], .follow-paper[data-stitching] { cursor: crosshair; }
+.follow-paper[data-picking], .follow-paper[data-marking="pen"], .follow-paper[data-stitching] { cursor: crosshair; }
 .follow-paper[data-marking="eraser"] { cursor: cell; }
 .follow-paper[data-marking], .follow-paper[data-stitching] { touch-action: none; }
 .follow-paper img { display: block; width: 100%; height: auto; user-select: none; }
@@ -137,8 +134,7 @@
 .follow-shade { background: rgb(247 245 250 / 33%); }
 .follow-active-band { box-shadow: inset 0 0 0 1px #7144ce; }
 .follow-grid-frame { box-shadow: inset 0 0 0 2px #6842c2, inset 0 0 0 3px #fffe; }
-.follow-reader:not([data-calibrating]) .follow-grid-frame[data-show-rows]::before,
-.follow-reader:not([data-calibrating]) .follow-grid-frame[data-show-cols]::after {
+.follow-grid-frame[data-show-rows]::before, .follow-grid-frame[data-show-cols]::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -151,12 +147,23 @@
   background-image: linear-gradient(to right, #6842c270 1px, transparent 1px);
   background-size: var(--follow-col-step) 100%;
 }
+.follow-paper[data-picking] .follow-grid-frame { opacity: .55; }
+.follow-overlay > .follow-guide {
+  right: auto;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #6842c2;
+  box-shadow: 0 0 0 1px #6842c2;
+  transform: translate(-50%, -50%);
+}
 .follow-grid-handle {
   position: absolute;
-  top: var(--corner-y);
-  left: var(--corner-x);
-  width: 48px;
-  height: 48px;
+  top: clamp(8px, var(--corner-y), calc(100% - 8px));
+  left: clamp(8px, var(--corner-x), calc(100% - 8px));
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -164,19 +171,24 @@
   pointer-events: auto;
   touch-action: none;
   transform: translate(-50%, -50%);
-  cursor: nwse-resize;
 }
 .follow-grid-handle::after {
   content: "";
   position: absolute;
-  inset: 14px;
+  inset: 10px;
   border: 2px solid #6842c2;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px #fff;
+  background: #fff;
+  box-shadow: 0 0 0 1px #fff;
 }
-.follow-grid-handle:hover::after, .follow-grid-handle[data-dragging]::after { border-color: #37216c; }
+.follow-grid-handle:hover::after, .follow-grid-handle[data-dragging]::after { background: #6842c2; }
 .follow-grid-handle:focus-visible { outline-offset: -2px; }
-.follow-progress-options { flex-wrap: wrap; }
+.follow-grid-handle[data-corner^="top"] { --corner-y: var(--grid-top); }
+.follow-grid-handle[data-corner^="bottom"] { --corner-y: var(--grid-bottom); }
+.follow-grid-handle[data-corner$="left"] { --corner-x: var(--grid-left); }
+.follow-grid-handle[data-corner$="right"] { --corner-x: var(--grid-right); }
+.follow-grid-handle[data-corner="top left"], .follow-grid-handle[data-corner="bottom right"] { cursor: nwse-resize; }
+.follow-grid-handle[data-corner="top right"], .follow-grid-handle[data-corner="bottom left"] { cursor: nesw-resize; }
 .follow-footer {
   grid-row: 3;
   position: relative;
