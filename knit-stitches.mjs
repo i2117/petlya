@@ -131,23 +131,25 @@ export function completedRows(session) {
   return completed;
 }
 
-export function resizeStitchEdits(stitchEdits, rows, cols) {
+export function resizeStitchEdits(stitchEdits, rows, cols, rowOffset = 0) {
   const resized = {};
-  for (const [row, edits] of Object.entries(stitchEdits ?? {})) {
-    if (Number(row) >= rows) continue;
+  for (const [index, edits] of Object.entries(stitchEdits ?? {})) {
+    const row = Number(index) + rowOffset;
+    if (row < 0 || row >= rows) continue;
     const visible = Object.entries(edits).filter(([col]) => Number(col) < cols);
     if (visible.length) resized[row] = Object.fromEntries(visible);
   }
   return resized;
 }
 
-export function resizeStitchHistory(history, rows, cols) {
+export function resizeStitchHistory(history, rows, cols, rowOffset = 0) {
   if (!history) return;
   const entries = [];
   let applied = 0;
-  for (const [index, { row, cells }] of history.entries.entries()) {
-    if (row >= rows) continue;
-    const visible = cells.filter(({ col }) => col < cols);
+  for (const [index, entry] of history.entries.entries()) {
+    const row = entry.row + rowOffset;
+    if (row < 0 || row >= rows) continue;
+    const visible = entry.cells.filter(({ col }) => col < cols);
     if (!visible.length) continue;
     entries.push({ row, cells: visible });
     if (index < history.applied) applied++;

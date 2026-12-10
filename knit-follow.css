@@ -265,7 +265,7 @@
   .follow-editor-label { display: none; }
   #follow-close { padding-inline: 7px; }
   .follow-head .button { gap: 4px; }
-  .follow-head .button.primary, #follow-save { padding-inline: 8px; }
+  .follow-head .button.primary, #follow-save, #follow-edit-grid { padding-inline: 8px; }
   .follow-footer { gap: 4px; }
   .follow-footer .icon-button { width: 29px; }
   .follow-footer .follow-go { padding-inline: 7px; }
@@ -284,7 +284,7 @@
 @media (max-width: 370px) {
   .follow-toolbar { flex-wrap: wrap; }
   .follow-page-actions { margin-inline-start: auto; }
-  .follow-head .button.primary, #follow-save { padding-inline: 6px; font-size: .8125rem; }
+  .follow-head .button.primary, #follow-save, #follow-edit-grid { padding-inline: 6px; font-size: .8125rem; }
   .follow-modes .icon-button, .follow-stitch-count, #follow-awake, #follow-close { width: 28px; padding: 0; }
   .follow-go-label { display: none; }
   .follow-go > [data-icon] { display: inline-grid; }

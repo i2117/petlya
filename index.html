@@ -8,10 +8,10 @@
   <title>Петля — схемы вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=20">
-  <link rel="stylesheet" href="knit-follow.css?v=13">
+  <link rel="stylesheet" href="knit-follow.css?v=14">
   <script defer src="model.js?v=15"></script>
   <script defer src="drawing.js?v=23"></script>
-  <script defer src="editor.js?v=35"></script>
+  <script defer src="editor.js?v=36"></script>
 </head>
 <body>
   <main class="home-page" id="home-page" aria-labelledby="home-title">
@@ -237,6 +237,7 @@
         <div class="follow-sources">
           <button class="button primary" type="button" id="follow-open" aria-haspopup="dialog" disabled><span data-icon="folder"></span>Открыть</button>
           <button class="button secondary" type="button" id="follow-save" title="Скачать PNG схемы с пометками" disabled><span data-icon="download"></span>Сохранить</button>
+          <button class="button secondary" type="button" id="follow-edit-grid" aria-controls="follow-setup" title="Настроить границы и размеры сетки" hidden>Сетка</button>
           <div class="follow-modes" id="follow-modes" aria-label="Вид схемы" role="group" hidden>
             <button class="icon-button" type="button" id="follow-overview" aria-pressed="true" aria-label="Вся схема" title="Вся схема"><span data-icon="chart-grid"></span></button>
             <button class="icon-button" type="button" id="follow-focus" aria-pressed="false" aria-label="Только текущий ряд" title="Только текущий ряд"><span data-icon="chart-row"></span></button>

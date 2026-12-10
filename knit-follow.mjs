@@ -4,8 +4,8 @@ import { recognizeGridNumbers } from "./knit-numbers.mjs?v=3";
 import { orientedImageSize } from "./knit-image.mjs?v=1";
 import {
   chartStitchGrid, chartStitchSymbols, completedRows, countMatchingStitches, editStitchRange, jumpToRow,
-  paintStitchRow, resizeStitchEdits, resizeStitchHistory, setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
-} from "./knit-stitches.mjs?v=4";
+  paintStitchRow, resizeStitchEdits, resizeStitchHistory, rowIsDone, setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
+} from "./knit-stitches.mjs?v=5";
 
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
@@ -76,6 +76,7 @@ export function initKnitFollow({
   const chooser = byId("open-dialog");
   const closeChooser = chooser.querySelector("[data-close]");
   const reader = byId("reader");
+  const editGrid = byId("edit-grid");
   const view = byId("viewport");
   const paper = byId("paper");
   const image = byId("image");
@@ -150,8 +151,7 @@ export function initKnitFollow({
     return queue;
   }
 
-  function saveIndex(activateOnly = false, symbols) {
-    const session = selected;
+  function saveIndex(session = selected, { activateOnly = false, symbols } = {}) {
     if (session.temporary) return;
     return enqueue(() => storage.update(indexKey, (previous) => {
       if (!previous?.sessions?.some(({ id }) => id === session.id)) throw new Error("Схема уже удалена.");
@@ -342,15 +342,16 @@ export function initKnitFollow({
     const tips = {
       edited: "Проверьте число рядов и петель в ряду. Чтобы рассмотреть номера, увеличьте масштаб.",
       incomplete: "Проверьте предложенные размеры и заполните пустые поля по схеме.",
-      separated: "В рамке несколько сеток с промежутками. Нажмите «Назад» и обведите одну часть, чтобы оценить её размеры.",
+      separated: "В рамке несколько сеток с промежутками. Обведите одну часть, чтобы оценить её размеры.",
       "missing-columns": "Укажите число петель в ряду, чтобы отмечать петли и видеть статистику.",
     };
-    saveSetup.disabled = Boolean(gridCheck);
+    saveSetup.disabled = busy || Boolean(gridCheck);
     const corner = setupStep === 0 ? "Левый верхний угол" : "Правый нижний угол";
     const instruction = pick ? "Нажмите на этот угол сетки." : "Совместите маркер с углом сетки и подтвердите.";
+    const sizingTip = gridCheck ? "Проверяем линии сетки и номера на полях…" : tips[draft.gridStatus];
     byId("setup-tip").textContent = setupStep < 2
       ? `Шаг ${setupStep + 1} из 3 · ${corner}. ${instruction}`
-      : `Шаг 3 из 3 · ${gridCheck ? "Проверяем линии сетки и номера на полях…" : tips[draft.gridStatus]}`;
+      : draft.id ? sizingTip : `Шаг 3 из 3 · ${sizingTip}`;
   }
 
   function cancelGridCheck() {
@@ -363,7 +364,7 @@ export function initKnitFollow({
     const { top, bottom, left, right } = draft;
     const frame = { top, bottom, left, right };
     const previousSizes = Object.entries(frame).every(([side, value]) => suggestedGrid?.[side] === value) ? suggestedGrid : null;
-    const automatic = dimensions.filter((dimension) => !(draft.id && previousSizes?.[dimension]));
+    const automatic = dimensions.filter((dimension) => !(draft.id && suggestedGrid?.[dimension]));
     const { source, turns } = imageInfo;
     const check = {
       timer: setTimeout(async () => {
@@ -439,7 +440,9 @@ export function initKnitFollow({
     byId("open").disabled = busy;
     byId("open-options").disabled = busy;
     closeChooser.disabled = busy;
+    editGrid.disabled = busy;
     rotateImage.disabled = useOrientation.disabled = busy;
+    saveSetup.disabled = busy || Boolean(gridCheck);
     byId("save").disabled = busy || exporting || !selected || Boolean(draft);
     stitchPalette.disabled = stitchTool.disabled = byId("statistics").disabled = busy;
     stitchCount.disabled = busy || !selectedSymbols;
@@ -452,6 +455,7 @@ export function initKnitFollow({
     byId("empty").hidden = Boolean(data);
     reader.hidden = !data;
     setup.hidden = !draft;
+    editGrid.hidden = selected?.kind !== "image" || Boolean(draft);
     byId("footer").hidden = !data;
     byId("row-actions").hidden = !selected || Boolean(draft);
     byId("statistics").hidden = !selected || Boolean(draft);
@@ -487,6 +491,7 @@ export function initKnitFollow({
       byId("setup-settings").hidden = saveSetup.hidden = !sizing;
       rowsInput.disabled = colsInput.disabled = !sizing;
       previousSetup.hidden = orienting || (setupStep === 0 && !draft.newId);
+      previousSetup.textContent = sizing && draft.id ? "Изменить границы" : "Назад";
       confirmCorner.hidden = !corner;
       pickCorner.hidden = !corner;
       pickCorner.textContent = pick ? "Вернуться к углу" : "Выбрать на всей картинке";
@@ -573,7 +578,7 @@ export function initKnitFollow({
     await loadSession(session, chartGrid, symbols);
     chooser.close();
     if (session.temporary && symbols) temporarySymbols.set(session.id, symbols);
-    await saveIndex(!chartGrid, symbols);
+    await saveIndex(selected, { activateOnly: !chartGrid, symbols });
   }
 
   async function deleteSaved(session) {
@@ -697,7 +702,7 @@ export function initKnitFollow({
     rowsInput.value = data.rows ?? "";
     colsInput.value = data.cols ?? "";
     byId("direction").value = data.direction;
-    setSetupStep(data.newId ? orientationStep : gridStatus === "missing-columns" ? 2 : 0);
+    setSetupStep(data.newId ? orientationStep : 2);
     if (gridStatus === "missing-columns" && !page.hidden) colsInput.focus({ preventScroll: true });
   }
 
@@ -892,7 +897,12 @@ export function initKnitFollow({
     setSetupStep(0);
   }));
 
-  byId("align").addEventListener("click", () => startSetup(selected));
+  function editSavedGrid() {
+    if (selected?.kind === "image" && !draft && !busy) startSetup(selected);
+  }
+
+  editGrid.addEventListener("click", editSavedGrid);
+  byId("align").addEventListener("click", editSavedGrid);
   for (const [dimension, input] of Object.entries(gridSizeInputs)) {
     input.addEventListener("input", () => {
       editedGridSizes.add(dimension);
@@ -963,7 +973,7 @@ export function initKnitFollow({
     setSetupStep(setupStep + 1);
     if (setupStep === 2) suggestGridSize();
   });
-  previousSetup.addEventListener("click", () => setSetupStep(setupStep - 1));
+  previousSetup.addEventListener("click", () => setSetupStep(draft.id && setupStep === 2 ? 0 : setupStep - 1));
   pickCorner.addEventListener("click", () => {
     finishCornerDrag(true);
     pick = !pick;
@@ -979,7 +989,10 @@ export function initKnitFollow({
     setSetupStep(setupStep);
   });
   byId("cancel-setup").addEventListener("click", () => task(async () => {
-    if (selected) await loadSession(selected);
+    if (selected && draft?.id === selected.id) {
+      showSession(selected, imageInfo, sessionMarkHistory.get(selected.id), selectedSymbols);
+      if (!page.hidden) view.focus({ preventScroll: true });
+    } else if (selected) await loadSession(selected);
     else {
       clearImage();
       render();
@@ -995,14 +1008,20 @@ export function initKnitFollow({
       data.direction = byId("direction").value;
       data.done = Math.min(data.done, data.rows);
       if (id) {
-        data.workedRows = data.workedRows?.slice(0, data.rows);
-        data.stitchEdits = resizeStitchEdits(data.stitchEdits, data.rows, data.cols);
-        data.stitchHistory = resizeStitchHistory(data.stitchHistory, data.rows, data.cols);
-        draft = null;
-        zoom = 1;
-        marks.setProject({ id, ...data }, sessionMarkHistory.get(id));
-        setStitchTool(true);
-        await update(data, true);
+        // Keep numbered rows anchored to the edge where knitting started.
+        const rowOffset = selected.direction === "up" ? data.rows - selected.rows : 0;
+        if (selected.workedRows || data.direction !== selected.direction) {
+          data.workedRows = Array.from({ length: data.rows }, (_, row) => {
+            const previous = row - rowOffset;
+            return previous >= 0 && previous < selected.rows && rowIsDone(selected, previous);
+          });
+        }
+        data.stitchEdits = resizeStitchEdits(data.stitchEdits, data.rows, data.cols, rowOffset);
+        data.stitchHistory = resizeStitchHistory(data.stitchHistory, data.rows, data.cols, rowOffset);
+        const session = { id, ...data };
+        await saveIndex(session);
+        sessions = sessions.map((saved) => saved.id === id ? session : saved);
+        showSession(session, imageInfo, sessionMarkHistory.get(id), selectedSymbols);
       } else {
         await register({ id: imageSessionId({ newId, turns: data.turns }), ...data }, blob, imageInfo);
       }
