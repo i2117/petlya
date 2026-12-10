@@ -1,9 +1,10 @@
 import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=4";
 import { recognizeGrid } from "./knit-grid.mjs?v=3";
+import { recognizeGridNumbers } from "./knit-numbers.mjs?v=1";
 import {
-  chartStitchGrid, chartStitchSymbols, countMatchingStitches, editStitchRange, paintStitchRow, resizeStitchEdits, resizeStitchHistory,
-  setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
-} from "./knit-stitches.mjs?v=3";
+  chartStitchGrid, chartStitchSymbols, completedRows, countMatchingStitches, editStitchRange, jumpToRow,
+  paintStitchRow, resizeStitchEdits, resizeStitchHistory, setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
+} from "./knit-stitches.mjs?v=4";
 
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
@@ -17,6 +18,8 @@ const maxFileSize = 25 * 1024 * 1024;
 const minSpan = .004;
 const minZoom = .25;
 const maxZoom = 24;
+const cornerZoom = 8;
+const cornerSteps = ["top left", "bottom right"];
 const byId = (name) => document.getElementById(`follow-${name}`);
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const numberFormat = new Intl.NumberFormat("ru");
@@ -78,8 +81,15 @@ export function initKnitFollow({
   const editedGridSizes = new Set();
   const gridFrame = byId("grid-frame");
   const gridHandles = byId("grid-handles");
+  const cornerHandles = [...gridHandles.querySelectorAll("[data-corner]")];
+  const confirmCorner = byId("confirm-corner");
+  const previousSetup = byId("previous-setup");
+  const pickCorner = byId("pick");
+  const saveSetup = byId("save-setup");
   const progress = byId("progress-dialog");
   const progressInput = byId("progress-input");
+  const progressForm = byId("progress-form");
+  const progressChoice = byId("progress-choice");
   const statistics = byId("statistics-dialog");
   const stitchTool = byId("stitches");
   const stitchTools = byId("stitch-tools");
@@ -109,7 +119,9 @@ export function initKnitFollow({
   let loaded = false;
   let busy = false;
   let exporting = false;
-  let pick = null;
+  let setupStep = 0;
+  let pick = false;
+  let suggestedGrid = null;
   let cornerDrag = null;
   let gridCheck = null;
   let stitchDrag = null;
@@ -200,7 +212,7 @@ export function initKnitFollow({
   function renderProjects() {
     const items = sessions.slice().reverse().map((session) => savedProjectRow({
       name: session.name,
-      detail: `${session.done} / ${session.rows}`,
+      detail: `${completedRows(session)} / ${session.rows}`,
       active: session.id === selected?.id && !draft,
       openProject: () => task(() => openSaved(session)),
       deleteProject: async () => {
@@ -222,7 +234,7 @@ export function initKnitFollow({
   function renderHomeProjects() {
     const items = sessions.filter((session) => !session.temporary).reverse().map((session) => savedProjectRow({
       name: session.name,
-      detail: `${session.done} / ${session.rows}`,
+      detail: `${completedRows(session)} / ${session.rows}`,
       active: session.id === selected?.id && !draft,
       openProject: () => task(async () => {
         await openSaved(session);
@@ -256,6 +268,7 @@ export function initKnitFollow({
     const previewWidth = Math.max(1, view.clientHeight - 16) * imageInfo.width / imageInfo.height;
     const available = draft ? Math.min(availableWidth, previewWidth) : availableWidth;
     const width = Math.max(1, Math.round(available * zoom));
+    view.toggleAttribute("data-adjusting", Boolean(draft && cornerSteps[setupStep] && zoom > 1));
     paper.style.width = `${width}px`;
     const height = paper.getBoundingClientRect().height;
     marks.resize(width, height);
@@ -270,8 +283,8 @@ export function initKnitFollow({
     const { left = 0, right = 1, top, bottom } = draft;
     const rows = rowsInput.valueAsNumber;
     const cols = colsInput.valueAsNumber;
-    const showRows = rowsInput.validity.valid && (bottom - top) * height / rows >= 6;
-    const showCols = colsInput.validity.valid && (right - left) * width / cols >= 6;
+    const showRows = rowsInput.validity.valid && setupStep === 2 && (bottom - top) * height / rows >= 6;
+    const showCols = colsInput.validity.valid && setupStep === 2 && (right - left) * width / cols >= 6;
     gridFrame.toggleAttribute("data-show-rows", showRows);
     gridFrame.toggleAttribute("data-show-cols", showCols);
     if (showRows) gridFrame.style.setProperty("--follow-row-step", `${100 / rows}%`);
@@ -300,6 +313,7 @@ export function initKnitFollow({
     if (!cornerDrag) return;
     const { handle, pointer, vertical, horizontal, startX, startY } = cornerDrag;
     cornerDrag = null;
+    confirmCorner.disabled = false;
     handle.removeAttribute("data-dragging");
     if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
     if (restore) moveCorner(vertical, horizontal, startX, startY);
@@ -307,18 +321,16 @@ export function initKnitFollow({
 
   function updateSetupStatus() {
     const tips = {
-      recognized: "Сетка найдена. Проверьте число рядов и петель в ряду. Углы рамки можно перетащить.",
-      unknown: "Укажите границы сетки для подсчёта или введите число рядов и петель в ряду вручную.",
-      edited: "Проверьте число рядов и петель в ряду по сетке в рамке.",
-      incomplete: "Не все размеры удалось подсчитать. Проверьте число рядов и петель в ряду и заполните пустые поля.",
+      edited: "Проверьте число рядов и петель в ряду. Чтобы рассмотреть номера, увеличьте масштаб.",
+      incomplete: "Проверьте предложенные размеры и заполните пустые поля по схеме.",
       "missing-columns": "Укажите число петель в ряду, чтобы отмечать петли и видеть статистику.",
     };
-    byId("save-setup").disabled = Boolean(pick || gridCheck);
-    byId("setup-tip").textContent = pick?.corner
-      ? "Нажмите на противоположный угол сетки."
-      : pick ? "Нажмите на любой угол сетки."
-        : gridCheck ? "Подсчитываем ряды и петли в ряду внутри рамки…"
-          : tips[draft.gridStatus];
+    saveSetup.disabled = Boolean(gridCheck);
+    const corner = setupStep === 0 ? "Левый верхний угол" : "Правый нижний угол";
+    const instruction = pick ? "Нажмите на этот угол сетки." : "Совместите маркер с углом сетки и подтвердите.";
+    byId("setup-tip").textContent = setupStep < 2
+      ? `Шаг ${setupStep + 1} из 3 · ${corner}. ${instruction}`
+      : `Шаг 3 из 3 · ${gridCheck ? "Проверяем линии сетки и номера на полях…" : tips[draft.gridStatus]}`;
   }
 
   function cancelGridCheck() {
@@ -328,22 +340,34 @@ export function initKnitFollow({
 
   function suggestGridSize(dimensions = ["rows", "cols"]) {
     cancelGridCheck();
-    if (dimensions.every((dimension) => editedGridSizes.has(dimension))) {
+    const { top, bottom, left, right } = draft;
+    const frame = { top, bottom, left, right };
+    const previousSizes = Object.entries(frame).every(([side, value]) => suggestedGrid?.[side] === value) ? suggestedGrid : null;
+    const automatic = dimensions.filter((dimension) => !(draft.id && previousSizes?.[dimension]));
+    if (automatic.every((dimension) => editedGridSizes.has(dimension))) {
       draft.gridStatus = "edited";
       updateSetupStatus();
       return;
     }
-    const { top, bottom, left, right } = draft;
     const source = imageInfo.source;
     const check = {
       timer: setTimeout(async () => {
-        const sizes = await recognizeGrid(source, { top, bottom, left, right }).catch(() => null);
+        const sizes = await recognizeGrid(source, frame).catch(() => null);
         if (gridCheck !== check) return;
-        const automatic = dimensions.filter((dimension) => !editedGridSizes.has(dimension));
-        for (const dimension of automatic) {
-          if (sizes?.[dimension]) gridSizeInputs[dimension].value = sizes[dimension];
+        let numbered;
+        try {
+          numbered = recognizeGridNumbers(source, frame, {
+            rows: sizes?.rows ?? previousSizes?.rows,
+            cols: sizes?.cols ?? previousSizes?.cols,
+          });
+        } catch {
+          // Grid lines and manual entry are available if the margin cannot be read.
         }
-        draft.gridStatus = automatic.every((dimension) => sizes?.[dimension]) ? "edited" : "incomplete";
+        for (const dimension of automatic) {
+          if (editedGridSizes.has(dimension)) continue;
+          gridSizeInputs[dimension].value = numbered?.[dimension] ?? sizes?.[dimension] ?? previousSizes?.[dimension] ?? "";
+        }
+        draft.gridStatus = Object.values(gridSizeInputs).every((input) => input.value) ? "edited" : "incomplete";
         gridCheck = null;
         paintGridGuides();
         updateSetupStatus();
@@ -353,18 +377,27 @@ export function initKnitFollow({
     updateSetupStatus();
   }
 
-  function center(y) {
+  function center(y, x) {
     if (page.hidden || reader.hidden || !imageInfo) return;
     const outer = view.getBoundingClientRect();
     const rect = paper.getBoundingClientRect();
     view.scrollTop += rect.top - outer.top + y * rect.height - view.clientHeight / 2;
+    if (x !== undefined) view.scrollLeft += rect.left - outer.left + x * rect.width - view.clientWidth / 2;
   }
 
   function currentCenter() {
-    const data = draft || selected;
+    if (draft) {
+      const corner = !pick && cornerSteps[setupStep];
+      if (corner) {
+        const [vertical, horizontal] = corner.split(" ");
+        center(draft[vertical], draft[horizontal]);
+      } else center(.5, .5);
+      return;
+    }
+    const data = selected;
     if (!data) return;
     const { current } = followBands({ ...data, done: Math.min(data.done, data.rows - 1) });
-    center(draft ? (data.top + data.bottom) / 2 : (current[0] + current[1]) / 2);
+    center((current[0] + current[1]) / 2);
   }
 
   function setZoom(value) {
@@ -404,8 +437,12 @@ export function initKnitFollow({
     stitchCount.title = selectedSymbols ? stitchCountLabel : `${stitchCountLabel} доступен для схем с обозначениями из редактора или JSON`;
     stitchCount.setAttribute("aria-pressed", String(countStitches && Boolean(selectedSymbols)));
     stitchCountTip.hidden = true;
-    gridHandles.hidden = !draft || Boolean(pick);
-    paper.toggleAttribute("data-picking", Boolean(pick));
+    const corner = draft && cornerSteps[setupStep];
+    gridHandles.hidden = !corner || pick;
+    for (const handle of cornerHandles) handle.hidden = handle.dataset.corner !== corner;
+    paper.toggleAttribute("data-picking", Boolean(draft && pick));
+    view.setAttribute("aria-label", draft ? "Предпросмотр схемы"
+      : "Схема вязания. Пробел отмечает ряд, Shift и пробел возвращают на предыдущий ряд.");
     const fitLabel = draft ? "Вписать картинку целиком" : "Вписать схему по ширине";
     byId("fit").title = fitLabel;
     byId("fit").setAttribute("aria-label", fitLabel);
@@ -416,21 +453,20 @@ export function initKnitFollow({
     image.alt = `Схема вязания «${data.name}»`;
     const band = byId("active-band");
     if (draft) {
-      byId("save-setup").textContent = draft.id ? "Сохранить настройки" : "Подтвердить и начать";
-      byId("pick").textContent = pick ? "Отменить выбор" : "Указать границы";
-      byId("pick").setAttribute("aria-pressed", String(Boolean(pick)));
+      saveSetup.textContent = draft.id ? "Сохранить настройки" : "Подтвердить и начать";
+      byId("setup-settings").hidden = saveSetup.hidden = Boolean(corner);
+      rowsInput.disabled = colsInput.disabled = Boolean(corner);
+      previousSetup.hidden = setupStep === 0;
+      confirmCorner.hidden = !corner;
+      pickCorner.hidden = !corner;
+      pickCorner.textContent = pick ? "Вернуться к углу" : "Выбрать на всей картинке";
+      pickCorner.setAttribute("aria-pressed", String(pick));
+      confirmCorner.disabled = pick || Boolean(cornerDrag);
       updateSetupStatus();
-      const guide = byId("guide");
-      guide.hidden = !pick?.corner;
-      if (pick?.corner) {
-        guide.style.left = `${pick.corner.x * 100}%`;
-        guide.style.top = `${pick.corner.y * 100}%`;
-      }
       paintGridFrame();
       band.hidden = true;
       byId("shade-top").hidden = byId("shade-bottom").hidden = true;
     } else {
-      byId("guide").hidden = true;
       gridFrame.hidden = true;
       band.style.left = `${(data.left ?? 0) * 100}%`;
       band.style.right = `${(1 - (data.right ?? 1)) * 100}%`;
@@ -442,11 +478,11 @@ export function initKnitFollow({
       paintBand(byId("shade-bottom"), focus && !completed ? current[1] : 1, 1);
       byId("overview").setAttribute("aria-pressed", String(!focus));
       byId("focus").setAttribute("aria-pressed", String(focus));
-      const hasUnmarked = completed && Object.values(data.stitchEdits ?? {}).some((row) => Object.values(row).includes(false));
+      const worked = completedRows(data);
       byId("current").textContent = !completed ? `Ряд ${1 + data.done * data.step}`
-        : hasUnmarked ? "Есть непровязанные петли" : "Схема провязана";
-      byId("count").textContent = `${data.done} / ${data.rows}`;
-      byId("count").setAttribute("aria-label", `Пройдено рядов: ${data.done} из ${data.rows}`);
+        : worked < data.rows ? "Есть непровязанные петли" : "Схема провязана";
+      byId("count").textContent = `${worked} / ${data.rows}`;
+      byId("count").setAttribute("aria-label", `Провязано рядов: ${worked} из ${data.rows}`);
       next.disabled = completed;
       undo.disabled = data.done === 0;
     }
@@ -461,7 +497,7 @@ export function initKnitFollow({
     selected = session;
     selectedSymbols = symbols ?? null;
     draft = null;
-    pick = null;
+    pick = false;
     if (info !== imageInfo) showImage(info);
     sessionMarkHistory.set(session.id, history);
     marks.setProject(selected, history);
@@ -541,7 +577,8 @@ export function initKnitFollow({
     finishCornerDrag();
     cancelGridCheck();
     if (imageInfo) URL.revokeObjectURL(imageInfo.url);
-    imageInfo = draft = pick = null;
+    imageInfo = draft = null;
+    pick = false;
     image.removeAttribute("src");
   }
 
@@ -622,16 +659,26 @@ export function initKnitFollow({
     cancelGridCheck();
     editedGridSizes.clear();
     setStitchTool(false);
-    draft = { ...data, gridStatus };
-    pick = null;
+    draft = { left: 0, right: 1, ...data, gridStatus };
+    const { top, bottom, left, right, rows, cols } = draft;
+    suggestedGrid = { top, bottom, left, right, rows, cols };
     marks.setProject(null);
-    zoom = 1;
     rowsInput.value = data.rows ?? "";
     colsInput.value = data.cols ?? "";
     byId("direction").value = data.direction;
+    setSetupStep(gridStatus === "missing-columns" ? 2 : 0);
+    if (gridStatus === "missing-columns" && !page.hidden) colsInput.focus({ preventScroll: true });
+  }
+
+  function setSetupStep(step) {
+    finishCornerDrag(true);
+    cancelGridCheck();
+    setupStep = step;
+    pick = false;
+    zoom = step === 2 ? 1 : cornerZoom;
     render();
     currentCenter();
-    if (!page.hidden) (gridStatus === "missing-columns" ? colsInput : rowsInput).focus({ preventScroll: true });
+    if (!page.hidden) (cornerHandles[step] ?? previousSetup).focus({ preventScroll: true });
   }
 
   function releaseLock() {
@@ -789,7 +836,7 @@ export function initKnitFollow({
       newId: id, blob: file, kind: "image", name: file.name.replace(/\.[^.]+$/, "") || "Картинка",
       direction: "up", step: 1, top: 0, bottom: 1, left: 0, right: 1, done: 0, mode: "overview",
       ...grid,
-    }, grid ? "recognized" : "unknown");
+    });
   });
 
   byId("align").addEventListener("click", () => startSetup(selected));
@@ -801,7 +848,7 @@ export function initKnitFollow({
   }
   gridHandles.addEventListener("pointerdown", (event) => {
     const handle = event.target.closest("[data-corner]");
-    if (!handle || !draft || pick || cornerDrag || event.button !== 0) return;
+    if (!handle || !draft || handle.dataset.corner !== cornerSteps[setupStep] || pick || cornerDrag || event.button !== 0) return;
     const [vertical, horizontal] = handle.dataset.corner.split(" ");
     const rect = paper.getBoundingClientRect();
     const startX = draft[horizontal] ?? (horizontal === "left" ? 0 : 1);
@@ -813,6 +860,7 @@ export function initKnitFollow({
     };
     handle.setPointerCapture(event.pointerId);
     handle.setAttribute("data-dragging", "");
+    confirmCorner.disabled = true;
     handle.focus({ preventScroll: true });
     event.preventDefault();
   });
@@ -830,10 +878,8 @@ export function initKnitFollow({
   });
   gridHandles.addEventListener("pointerup", (event) => {
     if (cornerDrag?.pointer !== event.pointerId) return;
-    const { vertical, horizontal, startX, startY } = cornerDrag;
     dragCorner(event);
     finishCornerDrag();
-    if (draft[horizontal] !== startX || draft[vertical] !== startY) suggestGridSize();
   });
   for (const type of ["pointercancel", "lostpointercapture"]) {
     gridHandles.addEventListener(type, (event) => {
@@ -842,7 +888,7 @@ export function initKnitFollow({
   }
   gridHandles.addEventListener("keydown", (event) => {
     const handle = event.target.closest("[data-corner]");
-    if (!handle || !draft || pick) return;
+    if (!handle || !draft || handle.dataset.corner !== cornerSteps[setupStep] || pick) return;
     if (cornerDrag) {
       if (event.key === "Escape") finishCornerDrag(true);
       return;
@@ -856,37 +902,28 @@ export function initKnitFollow({
     const x = draft[horizontal] ?? (horizontal === "left" ? 0 : 1);
     const y = draft[vertical];
     moveCorner(vertical, horizontal, x + dx / imageInfo.width, y + dy / imageInfo.height);
-    if (draft[horizontal] !== x || draft[vertical] !== y) suggestGridSize();
+    handle.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
-  byId("pick").addEventListener("click", () => {
+  confirmCorner.addEventListener("click", () => {
+    if (!draft || pick || cornerDrag || setupStep >= 2) return;
+    setSetupStep(setupStep + 1);
+    if (setupStep === 2) suggestGridSize();
+  });
+  previousSetup.addEventListener("click", () => setSetupStep(setupStep - 1));
+  pickCorner.addEventListener("click", () => {
     finishCornerDrag(true);
-    pick = pick ? null : {};
-    notice();
+    pick = !pick;
+    zoom = pick ? 1 : cornerZoom;
     render();
+    currentCenter();
   });
   paper.addEventListener("click", (event) => {
     if (!draft || !pick) return;
     const rect = paper.getBoundingClientRect();
-    const x = clamp((event.clientX - rect.left) / rect.width, 0, 1);
-    const y = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-    if (!pick.corner) {
-      pick.corner = { x, y };
-    } else {
-      const { x: firstX, y: firstY } = pick.corner;
-      if (Math.abs(y - firstY) < minSpan || Math.abs(x - firstX) < minSpan) {
-        notice("Укажите противоположный угол сетки по диагонали от первой отметки.");
-        return;
-      }
-      draft.top = Math.min(y, firstY);
-      draft.bottom = Math.max(y, firstY);
-      draft.left = Math.min(x, firstX);
-      draft.right = Math.max(x, firstX);
-      pick = null;
-      suggestGridSize();
-    }
-    notice();
-    render();
+    const [vertical, horizontal] = cornerSteps[setupStep].split(" ");
+    moveCorner(vertical, horizontal, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    setSetupStep(setupStep);
   });
   byId("cancel-setup").addEventListener("click", () => task(async () => {
     if (selected) await loadSession(selected);
@@ -897,7 +934,7 @@ export function initKnitFollow({
   }));
   setup.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!draft || pick || cornerDrag || gridCheck) return;
+    if (!draft || setupStep !== 2 || gridCheck) return;
     task(async () => {
       const { id, newId, blob, gridStatus, ...data } = draft;
       data.rows = rowsInput.valueAsNumber;
@@ -905,6 +942,7 @@ export function initKnitFollow({
       data.direction = byId("direction").value;
       data.done = Math.min(data.done, data.rows);
       if (id) {
+        data.workedRows = data.workedRows?.slice(0, data.rows);
         data.stitchEdits = resizeStitchEdits(data.stitchEdits, data.rows, data.cols);
         data.stitchHistory = resizeStitchHistory(data.stitchHistory, data.rows, data.cols);
         draft = null;
@@ -1051,20 +1089,37 @@ export function initKnitFollow({
   });
 
   byId("set-progress").addEventListener("click", () => {
+    progressForm.hidden = false;
+    progressChoice.hidden = true;
     progressInput.max = 1 + (selected.rows - 1) * selected.step;
     progressInput.step = selected.step;
     progressInput.value = Math.min(1 + selected.done * selected.step, Number(progressInput.max));
     progress.showModal();
     progressInput.select();
   });
-  byId("progress-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const done = (progressInput.valueAsNumber - 1) / selected.step;
+  function goToRow(preserveProgress) {
+    const position = (progressInput.valueAsNumber - 1) / selected.step;
+    const delta = position - selected.done;
     progress.close();
     cancelStitchDrag();
-    update(setRowsDone(selected, done), true);
+    if (Math.abs(delta) > 1) update(jumpToRow(selected, position, preserveProgress), true);
+    else if (delta) move(delta);
     (next.disabled ? undo : next).focus({ preventScroll: true });
+  }
+  progressForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const row = progressInput.valueAsNumber;
+    if (Math.abs((row - 1) / selected.step - selected.done) <= 1) {
+      goToRow(true);
+      return;
+    }
+    progressForm.hidden = true;
+    progressChoice.hidden = false;
+    byId("progress-question").textContent = `Сохранить текущие отметки при переходе к ряду ${row}? Действие «Отметить ряды ниже» заменит текущий прогресс.`;
+    byId("keep-progress").focus();
   });
+  byId("keep-progress").addEventListener("click", () => goToRow(true));
+  byId("reset-progress").addEventListener("click", () => goToRow(false));
 
   byId("save").addEventListener("click", async () => {
     exporting = true;

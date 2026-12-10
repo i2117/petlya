@@ -30,8 +30,25 @@ export function countMatchingStitches(symbols, row, col) {
   return end - start + 1;
 }
 
+function physicalRow(session, position) {
+  return session.direction === "down" ? position : session.rows - 1 - position;
+}
+
 export function rowIsDone(session, row) {
-  return (session.direction === "down" ? row : session.rows - 1 - row) < session.done;
+  return session.workedRows ? Boolean(session.workedRows[row]) : physicalRow(session, row) < session.done;
+}
+
+export function jumpToRow(session, done, preserveProgress) {
+  if (preserveProgress) {
+    // Older sessions use the current position as the baseline for stitch edits.
+    const workedRows = session.workedRows ?? Array.from({ length: session.rows }, (_, row) => rowIsDone(session, row));
+    return { done, workedRows };
+  }
+  const target = physicalRow(session, done);
+  const workedRows = session.direction === "down"
+    ? Array.from({ length: session.rows }, (_, row) => row > target)
+    : undefined;
+  return { done, workedRows, stitchEdits: {}, stitchHistory: undefined };
 }
 
 export function stitchIsDone(session, row, col) {
@@ -88,16 +105,30 @@ export function stepStitchHistory(session, delta) {
 
 export function setRowsDone(session, done) {
   const changes = { done };
-  if (done <= session.done || !session.stitchEdits) return changes;
-  const next = { ...session, done };
-  const stitchEdits = { ...session.stitchEdits };
-  for (const [row, edits] of Object.entries(stitchEdits)) {
-    if (rowIsDone(session, Number(row)) || !rowIsDone(next, Number(row))) continue;
-    const marked = Object.entries(edits).filter(([, mark]) => mark);
-    if (marked.length) stitchEdits[row] = Object.fromEntries(marked);
-    else delete stitchEdits[row];
+  const row = physicalRow(session, Math.min(done, session.done));
+  if (session.workedRows) {
+    changes.workedRows = session.workedRows.slice();
+    changes.workedRows[row] = done > session.done;
   }
-  return { ...changes, stitchEdits };
+  const edits = session.stitchEdits?.[row];
+  if (done > session.done && edits) {
+    changes.stitchEdits = replaceRowEdits(session.stitchEdits, row,
+      Object.fromEntries(Object.entries(edits).filter(([, mark]) => mark)));
+  }
+  return changes;
+}
+
+export function completedRows(session) {
+  let completed = 0;
+  for (let row = 0; row < session.rows; row++) {
+    const baseline = rowIsDone(session, row);
+    const edits = Object.values(session.stitchEdits?.[row] ?? {});
+    const stitches = session.cols - (session.emptyStitches?.[row]?.length ?? 0);
+    if (baseline ? !edits.includes(false) : stitches > 0 && edits.filter(Boolean).length === stitches) {
+      completed++;
+    }
+  }
+  return completed;
 }
 
 export function resizeStitchEdits(stitchEdits, rows, cols) {
