@@ -1,3 +1,5 @@
+import { drawOrientedImage, orientedImageSize } from "./knit-image.mjs?v=1";
+
 const defaultColor = { color: "#7144ce", transparency: 60 };
 const maxCanvasSide = 4096;
 const defaultThickness = 15;
@@ -38,11 +40,12 @@ function paint(canvas, strokes, pending) {
   if (pending) draw(pending);
 }
 
-export function exportMarkedPng(image, strokes) {
+export function exportMarkedPng(image, strokes, turns = 0) {
+  const { width, height } = orientedImageSize(image, turns);
   const result = document.createElement("canvas");
-  [result.width, result.height] = canvasSize(image.naturalWidth, image.naturalHeight);
+  [result.width, result.height] = canvasSize(width, height);
   const ctx = result.getContext("2d");
-  ctx.drawImage(image, 0, 0, result.width, result.height);
+  drawOrientedImage(ctx, image, turns);
   if (strokes.length) {
     const layer = document.createElement("canvas");
     layer.width = result.width;

@@ -1914,7 +1914,7 @@
     }
   });
   if (migrateChart || saved.initialize) save();
-  import("./knit-follow.mjs?v=13").then(({ initKnitFollow }) => initKnitFollow({
+  import("./knit-follow.mjs?v=15").then(({ initKnitFollow }) => initKnitFollow({
     storage,
     getChart: () => M.cloneChart(chart),
     findEditorChart,

@@ -116,7 +116,16 @@
 .follow-paper[data-picking], .follow-paper[data-marking="pen"], .follow-paper[data-stitching] { cursor: crosshair; }
 .follow-paper[data-marking="eraser"] { cursor: cell; }
 .follow-paper[data-marking], .follow-paper[data-stitching] { touch-action: none; }
-.follow-paper img { display: block; width: 100%; height: auto; user-select: none; }
+.follow-image-frame { position: absolute; inset: 0; overflow: hidden; }
+.follow-image-frame img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  transform: translate(-50%, -50%) rotate(var(--follow-rotation, 0deg));
+}
 .follow-stitch-count-tip {
   position: fixed;
   z-index: 2;

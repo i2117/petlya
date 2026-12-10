@@ -1,6 +1,7 @@
-import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=4";
-import { recognizeGrid } from "./knit-grid.mjs?v=3";
-import { recognizeGridNumbers } from "./knit-numbers.mjs?v=1";
+import { exportMarkedPng, initKnitMarks, initKnitPalette } from "./knit-marks.mjs?v=5";
+import { recognizeGrid } from "./knit-grid.mjs?v=5";
+import { recognizeGridNumbers } from "./knit-numbers.mjs?v=3";
+import { orientedImageSize } from "./knit-image.mjs?v=1";
 import {
   chartStitchGrid, chartStitchSymbols, completedRows, countMatchingStitches, editStitchRange, jumpToRow,
   paintStitchRow, resizeStitchEdits, resizeStitchHistory, setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
@@ -19,7 +20,11 @@ const minSpan = .004;
 const minZoom = .25;
 const maxZoom = 24;
 const cornerZoom = 8;
+const orientationStep = -1;
 const cornerSteps = ["top left", "bottom right"];
+const fullImageBounds = { top: 0, bottom: 1, left: 0, right: 1 };
+const imageSessionId = ({ newId, turns }) => turns ? `${newId}-r${turns * 90}` : newId;
+const projectDetail = (session) => `${completedRows(session)} / ${session.rows}${session.turns ? ` · ${session.turns * 90}°` : ""}`;
 const byId = (name) => document.getElementById(`follow-${name}`);
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const numberFormat = new Intl.NumberFormat("ru");
@@ -86,6 +91,8 @@ export function initKnitFollow({
   const previousSetup = byId("previous-setup");
   const pickCorner = byId("pick");
   const saveSetup = byId("save-setup");
+  const rotateImage = byId("rotate-image");
+  const useOrientation = byId("use-orientation");
   const progress = byId("progress-dialog");
   const progressInput = byId("progress-input");
   const progressForm = byId("progress-form");
@@ -212,7 +219,7 @@ export function initKnitFollow({
   function renderProjects() {
     const items = sessions.slice().reverse().map((session) => savedProjectRow({
       name: session.name,
-      detail: `${completedRows(session)} / ${session.rows}`,
+      detail: projectDetail(session),
       active: session.id === selected?.id && !draft,
       openProject: () => task(() => openSaved(session)),
       deleteProject: async () => {
@@ -234,7 +241,7 @@ export function initKnitFollow({
   function renderHomeProjects() {
     const items = sessions.filter((session) => !session.temporary).reverse().map((session) => savedProjectRow({
       name: session.name,
-      detail: `${completedRows(session)} / ${session.rows}`,
+      detail: projectDetail(session),
       active: session.id === selected?.id && !draft,
       openProject: () => task(async () => {
         await openSaved(session);
@@ -250,12 +257,18 @@ export function initKnitFollow({
     for (const button of homeProjects.querySelectorAll("button")) button.disabled = busy;
   }
 
-  function showImage(info) {
-    if (imageInfo) URL.revokeObjectURL(imageInfo.url);
-    imageInfo = info;
-    image.width = info.width;
-    image.height = info.height;
-    image.src = info.url;
+  function showImage(info, turns = 0) {
+    const { width, height } = orientedImageSize(info.source, turns);
+    if (imageInfo?.url !== info.url) {
+      if (imageInfo) URL.revokeObjectURL(imageInfo.url);
+      image.width = info.source.naturalWidth;
+      image.height = info.source.naturalHeight;
+      image.src = info.url;
+    }
+    imageInfo = { ...info, width, height, turns };
+    paper.style.aspectRatio = `${width} / ${height}`;
+    image.style.width = `${info.source.naturalWidth / width * 100}%`;
+    image.style.setProperty("--follow-rotation", `${turns * 90}deg`);
     zoom = 1;
     view.scrollLeft = 0;
     view.scrollTop = 0;
@@ -320,9 +333,16 @@ export function initKnitFollow({
   }
 
   function updateSetupStatus() {
+    if (setupStep === orientationStep) {
+      const angle = draft.turns * 90;
+      byId("setup-tip").textContent = angle ? `Поворот по часовой стрелке на ${angle}°. Проверьте ориентацию схемы.`
+        : "Проверьте ориентацию схемы. При необходимости поверните картинку.";
+      return;
+    }
     const tips = {
       edited: "Проверьте число рядов и петель в ряду. Чтобы рассмотреть номера, увеличьте масштаб.",
       incomplete: "Проверьте предложенные размеры и заполните пустые поля по схеме.",
+      separated: "В рамке несколько сеток с промежутками. Нажмите «Назад» и обведите одну часть, чтобы оценить её размеры.",
       "missing-columns": "Укажите число петель в ряду, чтобы отмечать петли и видеть статистику.",
     };
     saveSetup.disabled = Boolean(gridCheck);
@@ -344,30 +364,32 @@ export function initKnitFollow({
     const frame = { top, bottom, left, right };
     const previousSizes = Object.entries(frame).every(([side, value]) => suggestedGrid?.[side] === value) ? suggestedGrid : null;
     const automatic = dimensions.filter((dimension) => !(draft.id && previousSizes?.[dimension]));
-    if (automatic.every((dimension) => editedGridSizes.has(dimension))) {
-      draft.gridStatus = "edited";
-      updateSetupStatus();
-      return;
-    }
-    const source = imageInfo.source;
+    const { source, turns } = imageInfo;
     const check = {
       timer: setTimeout(async () => {
-        const sizes = await recognizeGrid(source, frame).catch(() => null);
+        const sizes = await recognizeGrid(source, frame, turns).catch(() => null);
         if (gridCheck !== check) return;
         let numbered;
-        try {
-          numbered = recognizeGridNumbers(source, frame, {
-            rows: sizes?.rows ?? previousSizes?.rows,
-            cols: sizes?.cols ?? previousSizes?.cols,
-          });
-        } catch {
-          // Grid lines and manual entry are available if the margin cannot be read.
+        if (!sizes?.separated && automatic.some((dimension) => !editedGridSizes.has(dimension))) {
+          try {
+            numbered = recognizeGridNumbers(source, frame, {
+              rows: sizes?.rows ?? previousSizes?.rows,
+              cols: sizes?.cols ?? previousSizes?.cols,
+            }, turns);
+          } catch {
+            // Grid lines and manual entry are available if the margin cannot be read.
+          }
         }
         for (const dimension of automatic) {
           if (editedGridSizes.has(dimension)) continue;
-          gridSizeInputs[dimension].value = numbered?.[dimension] ?? sizes?.[dimension] ?? previousSizes?.[dimension] ?? "";
+          const lines = sizes?.[dimension] ?? previousSizes?.[dimension];
+          const labels = numbered?.[dimension];
+          // Sparse repeat labels can describe a much coarser sequence than the cells.
+          const estimate = labels && !(lines && labels < lines * .65) ? labels : lines;
+          gridSizeInputs[dimension].value = sizes?.separated ? "" : estimate ?? "";
         }
-        draft.gridStatus = Object.values(gridSizeInputs).every((input) => input.value) ? "edited" : "incomplete";
+        draft.gridStatus = sizes?.separated ? "separated"
+          : Object.values(gridSizeInputs).every((input) => input.value) ? "edited" : "incomplete";
         gridCheck = null;
         paintGridGuides();
         updateSetupStatus();
@@ -417,6 +439,7 @@ export function initKnitFollow({
     byId("open").disabled = busy;
     byId("open-options").disabled = busy;
     closeChooser.disabled = busy;
+    rotateImage.disabled = useOrientation.disabled = busy;
     byId("save").disabled = busy || exporting || !selected || Boolean(draft);
     stitchPalette.disabled = stitchTool.disabled = byId("statistics").disabled = busy;
     stitchCount.disabled = busy || !selectedSymbols;
@@ -453,17 +476,25 @@ export function initKnitFollow({
     image.alt = `Схема вязания «${data.name}»`;
     const band = byId("active-band");
     if (draft) {
+      const orienting = setupStep === orientationStep;
+      const sizing = setupStep === 2;
+      rotateImage.hidden = useOrientation.hidden = !orienting;
+      if (orienting) {
+        const id = imageSessionId(draft);
+        useOrientation.textContent = sessions.some((session) => session.id === id) ? "Продолжить вязание" : "Указать границы";
+      }
       saveSetup.textContent = draft.id ? "Сохранить настройки" : "Подтвердить и начать";
-      byId("setup-settings").hidden = saveSetup.hidden = Boolean(corner);
-      rowsInput.disabled = colsInput.disabled = Boolean(corner);
-      previousSetup.hidden = setupStep === 0;
+      byId("setup-settings").hidden = saveSetup.hidden = !sizing;
+      rowsInput.disabled = colsInput.disabled = !sizing;
+      previousSetup.hidden = orienting || (setupStep === 0 && !draft.newId);
       confirmCorner.hidden = !corner;
       pickCorner.hidden = !corner;
       pickCorner.textContent = pick ? "Вернуться к углу" : "Выбрать на всей картинке";
       pickCorner.setAttribute("aria-pressed", String(pick));
       confirmCorner.disabled = pick || Boolean(cornerDrag);
       updateSetupStatus();
-      paintGridFrame();
+      if (orienting) gridFrame.hidden = true;
+      else paintGridFrame();
       band.hidden = true;
       byId("shade-top").hidden = byId("shade-bottom").hidden = true;
     } else {
@@ -498,7 +529,7 @@ export function initKnitFollow({
     selectedSymbols = symbols ?? null;
     draft = null;
     pick = false;
-    if (info !== imageInfo) showImage(info);
+    if (info !== imageInfo) showImage(info, session.turns);
     sessionMarkHistory.set(session.id, history);
     marks.setProject(selected, history);
     setStitchTool(Boolean(selected.cols));
@@ -659,14 +690,14 @@ export function initKnitFollow({
     cancelGridCheck();
     editedGridSizes.clear();
     setStitchTool(false);
-    draft = { left: 0, right: 1, ...data, gridStatus };
+    draft = { ...fullImageBounds, ...data, gridStatus };
     const { top, bottom, left, right, rows, cols } = draft;
-    suggestedGrid = { top, bottom, left, right, rows, cols };
+    suggestedGrid = data.newId ? null : { top, bottom, left, right, rows, cols };
     marks.setProject(null);
     rowsInput.value = data.rows ?? "";
     colsInput.value = data.cols ?? "";
     byId("direction").value = data.direction;
-    setSetupStep(gridStatus === "missing-columns" ? 2 : 0);
+    setSetupStep(data.newId ? orientationStep : gridStatus === "missing-columns" ? 2 : 0);
     if (gridStatus === "missing-columns" && !page.hidden) colsInput.focus({ preventScroll: true });
   }
 
@@ -675,10 +706,11 @@ export function initKnitFollow({
     cancelGridCheck();
     setupStep = step;
     pick = false;
-    zoom = step === 2 ? 1 : cornerZoom;
+    zoom = cornerSteps[step] ? cornerZoom : 1;
     render();
     currentCenter();
-    if (!page.hidden) (cornerHandles[step] ?? previousSetup).focus({ preventScroll: true });
+    const target = cornerHandles[step] ?? (step === orientationStep ? useOrientation : previousSetup);
+    if (!page.hidden) (target.disabled ? view : target).focus({ preventScroll: true });
   }
 
   function releaseLock() {
@@ -825,19 +857,40 @@ export function initKnitFollow({
       throw new Error("Выберите картинку PNG, JPG, WebP или AVIF.");
     }
     const id = await sourceId("image", await file.arrayBuffer());
-    const existing = sessions.find((session) => session.id === id);
-    if (existing) return openSaved(existing);
-    const info = await decode(file);
-    notice("Распознаём сетку…");
-    const grid = await recognizeGrid(info.source).catch(() => null);
-    notice();
-    showImage(info);
+    showImage(await decode(file));
     startSetup({
       newId: id, blob: file, kind: "image", name: file.name.replace(/\.[^.]+$/, "") || "Картинка",
-      direction: "up", step: 1, top: 0, bottom: 1, left: 0, right: 1, done: 0, mode: "overview",
-      ...grid,
+      direction: "up", step: 1, turns: 0, done: 0, mode: "overview",
     });
   });
+
+  rotateImage.addEventListener("click", () => {
+    if (!draft || setupStep !== orientationStep || busy) return;
+    const turns = (draft.turns + 1) % 4;
+    Object.assign(draft, fullImageBounds, { turns, rows: undefined, cols: undefined });
+    suggestedGrid = null;
+    editedGridSizes.clear();
+    rowsInput.value = colsInput.value = "";
+    showImage(imageInfo, turns);
+    render();
+    currentCenter();
+  });
+  useOrientation.addEventListener("click", () => task(async () => {
+    if (!draft || setupStep !== orientationStep) return;
+    const id = imageSessionId(draft);
+    const existing = sessions.find((session) => session.id === id);
+    if (existing) return openSaved(existing);
+    if (!suggestedGrid) {
+      notice("Распознаём сетку…");
+      const grid = await recognizeGrid(imageInfo.source, undefined, imageInfo.turns).catch(() => null);
+      suggestedGrid = grid ?? fullImageBounds;
+      Object.assign(draft, suggestedGrid);
+      rowsInput.value = draft.rows ?? "";
+      colsInput.value = draft.cols ?? "";
+      notice();
+    }
+    setSetupStep(0);
+  }));
 
   byId("align").addEventListener("click", () => startSetup(selected));
   for (const [dimension, input] of Object.entries(gridSizeInputs)) {
@@ -951,7 +1004,7 @@ export function initKnitFollow({
         setStitchTool(true);
         await update(data, true);
       } else {
-        await register({ id: newId, ...data }, blob, imageInfo);
+        await register({ id: imageSessionId({ newId, turns: data.turns }), ...data }, blob, imageInfo);
       }
       if (!page.hidden) view.focus({ preventScroll: true });
     });
@@ -1127,7 +1180,7 @@ export function initKnitFollow({
     notice();
     const title = selected.name.replace(/[^\p{L}\p{N} _.-]/gu, "_").trim().replace(/^\.+|\.+$/g, "");
     try {
-      const blob = await exportMarkedPng(imageInfo.source, marks.getStrokes());
+      const blob = await exportMarkedPng(imageInfo.source, marks.getStrokes(), imageInfo.turns);
       download(blob, `${title || "схема"}.png`);
     } catch {
       notice("Не удалось сохранить PNG. Попробуйте ещё раз.");

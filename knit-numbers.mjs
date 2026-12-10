@@ -1,4 +1,6 @@
-// Read upright digits in the four margins. The geometry of a number sequence
+import { drawOrientedImage, orientedImageSize } from "./knit-image.mjs?v=1";
+
+// Read digits in the four margins. The geometry of a number sequence
 // matters more than any individual glyph, so incidental text is ignored.
 const sampleWidth = 8;
 const sampleHeight = 12;
@@ -166,7 +168,6 @@ export function countNumberedCells(labels, strides, gridCount) {
         for (const count of [guess - 1, guess, guess + 1]) {
           if (count < 3 || count > 1000) continue;
           const base = first.value - step * Math.floor(first.position * count);
-          if (Math.min(base, base + (count - 1) * step) < 1) continue;
           const key = `${count}/${step}/${base}`;
           if (tried.has(key)) continue;
           tried.add(key);
@@ -192,8 +193,8 @@ export function countNumberedCells(labels, strides, gridCount) {
   return best?.count;
 }
 
-export function recognizeGridNumbers(image, frame, grid) {
-  const { naturalWidth: width, naturalHeight: height } = image;
+export function recognizeGridNumbers(image, frame, grid, turns = 0) {
+  const { width, height } = orientedImageSize(image, turns);
   const left = frame.left * width;
   const right = frame.right * width;
   const top = frame.top * height;
@@ -207,24 +208,34 @@ export function recognizeGridNumbers(image, frame, grid) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-  function read(x, y, w, h, rowLabels) {
+  function read(x, y, w, h, rowLabels, turn = 0) {
     if (Math.min(w, h) * scale < 6) return [];
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
+    const drawWidth = Math.round(w * scale);
+    const drawHeight = Math.round(h * scale);
+    canvas.width = turn ? drawHeight : drawWidth;
+    canvas.height = turn ? drawWidth : drawHeight;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, x, y, w, h, 0, 0, canvas.width, canvas.height);
-    return readLabels(ctx.getImageData(0, 0, canvas.width, canvas.height), rowLabels);
+    if (turn) {
+      ctx.translate(turn > 0 ? drawHeight : 0, turn < 0 ? drawWidth : 0);
+      ctx.rotate(turn * Math.PI / 2);
+    }
+    drawOrientedImage(ctx, image, turns, { x, y, width: w, height: h }, drawWidth, drawHeight);
+    const labels = readLabels(ctx.getImageData(0, 0, canvas.width, canvas.height), rowLabels || Boolean(turn));
+    if (turn < 0) for (const label of labels) label.position = 1 - label.position;
+    return labels;
   }
 
   const x = Math.max(0, left - depth);
   const y = Math.max(0, top - depth);
   const rows = [...read(x, top, left - x, gridHeight, true),
     ...read(right, top, Math.min(width - right, depth), gridHeight, true)];
-  const cols = [...read(left, y, gridWidth, top - y, false),
-    ...read(left, bottom, gridWidth, Math.min(height - bottom, depth), false)];
+  const cols = [0, -1, 1].flatMap((turn) => [
+    ...read(left, y, gridWidth, top - y, false, turn),
+    ...read(left, bottom, gridWidth, Math.min(height - bottom, depth), false, turn),
+  ]);
   return {
     rows: countNumberedCells(rows, [1, 2], grid.rows),
-    cols: countNumberedCells(cols, [1], grid.cols),
+    cols: countNumberedCells(cols, [1, 2], grid.cols),
   };
 }

@@ -8,10 +8,10 @@
   <title>Петля — схемы вязания</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=20">
-  <link rel="stylesheet" href="knit-follow.css?v=12">
+  <link rel="stylesheet" href="knit-follow.css?v=13">
   <script defer src="model.js?v=15"></script>
   <script defer src="drawing.js?v=23"></script>
-  <script defer src="editor.js?v=33"></script>
+  <script defer src="editor.js?v=35"></script>
 </head>
 <body>
   <main class="home-page" id="home-page" aria-labelledby="home-title">
@@ -265,6 +265,8 @@
         <div class="follow-setup-actions">
           <button type="button" class="button quiet" id="follow-cancel-setup">Отмена</button>
           <button type="button" class="button secondary" id="follow-previous-setup" hidden>Назад</button>
+          <button type="button" class="button secondary" id="follow-rotate-image" hidden>Повернуть на 90°</button>
+          <button type="button" class="button primary" id="follow-use-orientation" hidden>Указать границы</button>
           <button type="button" class="button secondary" id="follow-pick" aria-pressed="false">Выбрать на всей картинке</button>
           <button type="button" class="button primary" id="follow-confirm-corner">Подтвердить угол</button>
           <button type="submit" class="button primary" id="follow-save-setup" hidden>Подтвердить и начать</button>
@@ -273,7 +275,9 @@
       <div class="follow-viewport" id="follow-viewport" tabindex="0" role="region" aria-label="Схема вязания. Пробел отмечает ряд, Shift и пробел возвращают на предыдущий ряд.">
         <div class="follow-paper-wrap">
           <div class="follow-paper" id="follow-paper">
-            <img id="follow-image" alt="Схема вязания" draggable="false">
+            <div class="follow-image-frame">
+              <img id="follow-image" alt="Схема вязания" draggable="false">
+            </div>
             <canvas id="follow-stitch-layer" class="follow-stitch-layer" aria-hidden="true" hidden></canvas>
             <canvas id="follow-mark-layer" class="follow-mark-layer" aria-hidden="true"></canvas>
             <div class="follow-overlay" aria-hidden="true">

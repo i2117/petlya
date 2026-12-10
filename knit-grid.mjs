@@ -1,4 +1,8 @@
+import { drawOrientedImage, orientedImageSize } from "./knit-image.mjs?v=1";
+
 const sampleSide = 1600;
+const boundedSampleSide = 4096;
+const boundedSampleArea = 4_000_000;
 const minLineContrast = 10;
 const minCell = 3;
 const maxRows = 1000;
@@ -282,7 +286,9 @@ function countInsideFrame(pixels, width, height, frame, vertical, minCells = 4) 
   let best = null;
   for (let cells = minCells; cells <= Math.min(maxRows, span / 7); cells++) {
     const spacing = span / cells;
+    const edge = cells >= 12 ? Math.floor(cells * .2) : 0;
     let hits = 0;
+    let innerHits = 0;
     let evidence = 0;
     for (let i = 1; i < cells; i++) {
       const position = start + i * spacing - .5;
@@ -291,9 +297,13 @@ function countInsideFrame(pixels, width, height, frame, vertical, minCells = 4) 
       const nearby = (scores[Math.round(position - spacing / 3)] + scores[Math.round(position + spacing / 3)]) / 2;
       if (line < .32 || line - nearby < .12) continue;
       hits++;
+      if (i > edge && i < cells - edge) innerHits++;
       evidence += line - nearby;
     }
-    if (hits >= (cells - 1) * .85 && evidence > (best?.evidence ?? 0)) best = { cells, evidence };
+    const regular = hits >= (cells - 1) * .85;
+    // Scalloped edges can leave too little of the outer grid lines to detect.
+    const shaped = edge && hits >= (cells - 1) * .68 && innerHits >= (cells - 1 - 2 * edge) * .88;
+    if ((regular || shaped) && evidence > (best?.evidence ?? 0)) best = { cells, evidence };
   }
   return best?.cells;
 }
@@ -327,10 +337,48 @@ export function findGrid(imageData) {
   return { rows, cols, top: top / height, bottom: bottom / height, left: left / width, right: right / width };
 }
 
+function hasSeparatedGrids(pixels, width, height, vertical) {
+  const length = vertical ? width : height;
+  const depth = vertical ? height : width;
+  const along = vertical ? 1 : width;
+  const across = vertical ? width : 1;
+  const minGap = Math.max(5, length * .005);
+  const minSection = Math.max(24, length * .08);
+  let start = 0;
+  let lastInk = -1;
+  let lines = 0;
+  let previousLine = false;
+  let sections = 0;
+
+  for (let pos = 0; pos < length; pos++) {
+    let dark = 0;
+    for (let i = 0; i < depth; i++) {
+      if (pixels[pos * along + i * across] < 215) dark++;
+    }
+    const coverage = dark / depth;
+    if (coverage < .008) continue;
+    if (pos - lastInk - 1 >= minGap) {
+      if (lines >= 4 && lastInk - start + 1 >= minSection) sections++;
+      if (sections === 2) return true;
+      start = pos;
+      lines = 0;
+      previousLine = false;
+    }
+    const line = coverage >= .35;
+    if (line && (!previousLine || pos > lastInk + 1)) lines++;
+    previousLine = line;
+    lastInk = pos;
+  }
+  return sections > 0 && lines >= 4 && lastInk - start + 1 >= minSection;
+}
+
 export function findGridSize(imageData) {
   const { width, height } = imageData;
+  const pixels = luminance(imageData);
+  if (hasSeparatedGrids(pixels, width, height, true) || hasSeparatedGrids(pixels, width, height, false)) {
+    return { separated: true };
+  }
   const grid = findGrid(imageData);
-  let pixels;
   const frame = { left: 0, right: width, top: 0, bottom: height };
 
   function count(vertical) {
@@ -341,24 +389,27 @@ export function findGridSize(imageData) {
       const tolerance = (end - start) / cells * .4;
       if (start <= tolerance && 1 - end <= tolerance) return cells;
     }
-    return countInsideFrame(pixels ??= luminance(imageData), width, height, frame, vertical, 2);
+    return countInsideFrame(pixels, width, height, frame, vertical, 2);
   }
 
   return { rows: count(false), cols: count(true) };
 }
 
-export async function recognizeGrid(image, frame) {
+export async function recognizeGrid(image, frame, turns = 0) {
   const { left = 0, right = 1, top = 0, bottom = 1 } = frame ?? {};
-  const x = left * image.naturalWidth;
-  const y = top * image.naturalHeight;
-  const width = (right - left) * image.naturalWidth;
-  const height = (bottom - top) * image.naturalHeight;
-  const scale = Math.min(1, sampleSide / Math.max(width, height));
+  const size = orientedImageSize(image, turns);
+  const x = left * size.width;
+  const y = top * size.height;
+  const width = (right - left) * size.width;
+  const height = (bottom - top) * size.height;
+  const scale = frame
+    ? Math.min(1, boundedSampleSide / Math.max(width, height), Math.sqrt(boundedSampleArea / (width * height)))
+    : Math.min(1, sampleSide / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d");
-  ctx.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
+  drawOrientedImage(ctx, image, turns, { x, y, width, height });
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
   let worker;
   try {
