@@ -3,9 +3,9 @@ import { recognizeGrid } from "./knit-grid.mjs?v=5";
 import { recognizeGridNumbers } from "./knit-numbers.mjs?v=3";
 import { orientedImageSize } from "./knit-image.mjs?v=1";
 import {
-  chartStitchGrid, chartStitchSymbols, completedRows, countMatchingStitches, editStitchRange, jumpToRow,
+  chartStitchGrid, chartStitchSymbols, completedRows, countMatchingStitches, countStitchChanges, editStitchRange, jumpToRow,
   paintStitchRow, resizeStitchEdits, resizeStitchHistory, rowIsDone, setRowsDone, stepStitchHistory, stitchIsDone, stitchStats,
-} from "./knit-stitches.mjs?v=5";
+} from "./knit-stitches.mjs?v=6";
 
 const indexKey = "petlya.follow.index.v1";
 const imageKey = (id) => `petlya.follow.image.v1.${id}`;
@@ -28,6 +28,8 @@ const projectDetail = (session) => `${completedRows(session)} / ${session.rows}$
 const byId = (name) => document.getElementById(`follow-${name}`);
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const numberFormat = new Intl.NumberFormat("ru");
+const stitchPlural = new Intl.PluralRules("ru");
+const stitchForms = { one: "петля", few: "петли", many: "петель", other: "петли" };
 const percentFormat = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 2 });
 
 export function followBands({ top, bottom, rows, direction, done }) {
@@ -108,6 +110,7 @@ export function initKnitFollow({
   const stitchContext = stitchLayer.getContext("2d");
   const stitchCount = byId("stitch-count");
   const stitchCountTip = byId("stitch-count-tip");
+  const strokeCount = byId("stroke-count");
   const stitchCountLabel = stitchCount.getAttribute("aria-label");
   const fullscreen = byId("fullscreen");
   const awake = byId("awake");
@@ -200,6 +203,7 @@ export function initKnitFollow({
   }
 
   function cancelStitchDrag() {
+    strokeCount.hidden = true;
     if (!stitchDrag) return;
     const { pointer, row } = stitchDrag;
     stitchDrag = null;
@@ -1053,6 +1057,7 @@ export function initKnitFollow({
     if (!selected || draft || busy || stitchDrag) return;
     const changes = stepStitchHistory(selected, delta);
     if (!changes) return;
+    strokeCount.hidden = true;
     const focused = document.activeElement;
     update(changes);
     if (focused === stitchUndo && stitchUndo.disabled) stitchRedo.focus({ preventScroll: true });
@@ -1094,6 +1099,7 @@ export function initKnitFollow({
   });
 
   function showStitchCount(event) {
+    if (stitchDrag) return;
     let count = 0;
     if (countStitches && !stitchCount.disabled && !draft && event.pointerType !== "touch") {
       const { row, col } = stitchPoint(event);
@@ -1115,6 +1121,14 @@ export function initKnitFollow({
   paper.addEventListener("pointerleave", () => { stitchCountTip.hidden = true; });
   view.addEventListener("scroll", () => { stitchCountTip.hidden = true; });
 
+  function showStrokeCount(range) {
+    const count = countStitchChanges(selected, range);
+    const stitches = `${numberFormat.format(count)} ${stitchForms[stitchPlural.select(count)]}`;
+    const text = range.mark ? `${stitches} за мазок` : `Снятие отметок · ${stitches}`;
+    if (strokeCount.textContent !== text) strokeCount.textContent = text;
+    strokeCount.hidden = false;
+  }
+
   paper.addEventListener("pointerdown", (event) => {
     if (!paper.hasAttribute("data-stitching") || busy || stitchDrag || event.button !== 0) return;
     const { row, col } = stitchPoint(event);
@@ -1123,6 +1137,8 @@ export function initKnitFollow({
     paper.setPointerCapture(event.pointerId);
     view.focus({ preventScroll: true });
     event.preventDefault();
+    stitchCountTip.hidden = true;
+    showStrokeCount(stitchDrag);
     paintStitchRow(stitchContext, selected, row, stitchDrag);
     syncStitchHistory();
   });
@@ -1131,13 +1147,16 @@ export function initKnitFollow({
     const end = clamp(stitchPoint(event).col, 0, selected.cols - 1);
     if (end === stitchDrag.end) return;
     stitchDrag.end = end;
+    showStrokeCount(stitchDrag);
     paintStitchRow(stitchContext, selected, stitchDrag.row, stitchDrag);
   });
   paper.addEventListener("pointerup", (event) => {
     if (stitchDrag?.pointer !== event.pointerId) return;
-    stitchDrag.end = clamp(stitchPoint(event).col, 0, selected.cols - 1);
-    const changes = editStitchRange(selected, stitchDrag);
+    const range = stitchDrag;
+    range.end = clamp(stitchPoint(event).col, 0, selected.cols - 1);
+    const changes = editStitchRange(selected, range);
     cancelStitchDrag();
+    showStrokeCount(range);
     if (changes) update(changes);
   });
   for (const type of ["pointercancel", "lostpointercapture"]) {

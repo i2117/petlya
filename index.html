@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="knit-follow.css?v=14">
   <script defer src="model.js?v=15"></script>
   <script defer src="drawing.js?v=23"></script>
-  <script defer src="editor.js?v=36"></script>
+  <script defer src="editor.js?v=37"></script>
 </head>
 <body>
   <main class="home-page" id="home-page" aria-labelledby="home-title">
@@ -324,6 +324,7 @@
         <div class="follow-mark-tools" id="follow-stitch-tools" role="group" aria-label="История отметок петель" hidden>
           <button type="button" class="icon-button" id="follow-stitch-undo" aria-label="Отменить отметку петель" aria-keyshortcuts="Control+Z" title="Отменить отметку петель (Ctrl+Z)" disabled><span data-icon="undo"></span></button>
           <button type="button" class="icon-button" id="follow-stitch-redo" aria-label="Вернуть отметку петель" aria-keyshortcuts="Control+Y" title="Вернуть отметку петель (Ctrl+Y)" disabled><span data-icon="redo"></span></button>
+          <span class="stroke-count" id="follow-stroke-count" hidden></span>
         </div>
         <div class="follow-mark-tools" id="follow-mark-tools" role="group" aria-label="Инструменты пометок" hidden>
           <button type="button" class="icon-button" id="follow-pen" aria-pressed="true" aria-label="Перо" title="Перо"><span data-icon="pencil"></span></button>

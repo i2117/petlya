@@ -56,19 +56,32 @@ export function stitchIsDone(session, row, col) {
     && (session.stitchEdits?.[row]?.[col] ?? rowIsDone(session, row));
 }
 
-export function editStitchRange(session, { row, start, end, mark }) {
+function visitStitchChanges(session, { row, start, end, mark }, visit) {
   const defaultMark = rowIsDone(session, row);
   const empty = new Set(session.emptyStitches?.[row]);
   const current = session.stitchEdits?.[row] ?? {};
-  const edits = { ...current };
-  const cells = [];
+  const after = mark === defaultMark ? null : mark;
   for (let col = Math.min(start, end); col <= Math.max(start, end); col++) {
     if (empty.has(col) || (current[col] ?? defaultMark) === mark) continue;
-    const after = mark === defaultMark ? null : mark;
+    visit(col, current[col] ?? null, after);
+  }
+}
+
+export function countStitchChanges(session, range) {
+  let count = 0;
+  visitStitchChanges(session, range, () => { count++; });
+  return count;
+}
+
+export function editStitchRange(session, range) {
+  const { row } = range;
+  const edits = { ...session.stitchEdits?.[row] };
+  const cells = [];
+  visitStitchChanges(session, range, (col, before, after) => {
     if (after === null) delete edits[col];
     else edits[col] = after;
-    cells.push({ col, before: current[col] ?? null, after });
-  }
+    cells.push({ col, before, after });
+  });
   if (!cells.length) return null;
   const history = session.stitchHistory;
   const entries = [...(history?.entries.slice(0, history.applied) ?? []), { row, cells }].slice(-maxStitchHistory);
